@@ -465,6 +465,76 @@ end Penney.Totals
 end
 
 section
+namespace Penney.Shift
+open Penney.FirstHit Penney.Blocks Penney.Finite
+def collapse (l r : Nat) := if r ≤ l then r else r-1
+theorem insert_delete (l r x : Nat) :
+    liftRank (liftRank r l) (liftRank (collapse l r) x) = liftRank r (liftRank l x) := by sorry
+theorem insert_first (l r : Nat) :
+    liftRank (liftRank r l) (collapse l r) = r := by sorry
+theorem multiplicities {l k : Nat} (hl : l ∈ List.range' 1 k) :
+    ((List.range' 1 (k+1)).map (collapse l)).Perm (l :: List.range' 1 k) := by sorry
+theorem rotate_last {t : Word} {l k : Nat}
+    (hp : (t ++ [l]).Perm (List.range' 1 k)) : (l :: t).Perm (List.range' 1 k) := by sorry
+theorem prefix_step {t : Word} {l k r : Nat}
+    (hp : (t ++ [l]).Perm (List.range' 1 (k+1))) (hr : r ∈ List.range' 1 (k+1+1)) :
+    window (prepend (t ++ [l]) r) (k+1) 0 = prepend (st t) (collapse l r) := by sorry
+theorem table {t : Word} {l k : Nat}
+    (hp : (t ++ [l]).Perm (List.range' 1 (k+1))) :
+    ((ending (k+1) 1 (t ++ [l])).map (fun w => window w (k+1) 0)).Perm
+      ((l :: List.range' 1 (k+1)).map (prepend (st t))) := by sorry
+theorem base_nodup (t : Word) (k : Nat) :
+    ((List.range' 1 k).map (prepend (st t))).Nodup := by sorry
+theorem overlap_formula {t : Word} {l k : Nat}
+    (hp : (t ++ [l]).Perm (List.range' 1 (k+1))) (b : Word) :
+    overlap (k+1) b (t ++ [l]) =
+      (if b ∈ (List.range' 1 (k+1)).map (prepend (st t)) then 1 else 0) +
+      (if b = l :: t then 1 else 0) := by sorry
+def reply (a : Word) (r : Nat) := prepend (st a.dropLast) r
+theorem decompose {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k) :
+    ∃ t l, a = t ++ [l] := by sorry
+theorem rotate_eq (t : Word) (l : Nat) : rotate (t ++ [l]) = l :: t := by sorry
+theorem rotation_reply {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k) :
+    rotate a ∈ orders k ∧ ∃ l ∈ List.range' 1 k, a.getLast? = some l ∧ reply a l = rotate a := by sorry
+theorem count_all {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k) (b : Word) :
+    overlap k b a = (if b ∈ (List.range' 1 k).map (reply a) then 1 else 0) +
+      (if b = rotate a then 1 else 0) := by sorry
+theorem positive_iff {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k) (b : Word) :
+    0 < overlap k b a ↔ ∃ r ∈ List.range' 1 k, reply a r = b := by sorry
+theorem double_iff {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k) (b : Word) :
+    overlap k b a = 2 ↔ b = rotate a := by sorry
+theorem not_rotation {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 2 ≤ k) :
+    a ≠ rotate a := by sorry
+theorem single_bound {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k)
+    {b : Word} (h : b ≠ rotate a) : overlap k b a ≤ 1 := by sorry
+theorem val_at {w : Word} {i : Nat} (hi : i < w.length) : w[i]! = w[i] := by sorry
+theorem compatible {a b : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k)
+    (h : 0 < overlap k b a) {i j : Nat} (hi : i+1 < k) (hj : j+1 < k) :
+    b[i+1]! < b[j+1]! ↔ a[i]! < a[j]! := by sorry
+theorem adjacent {a : Word} {k : Nat} (ha : a ∈ orders k) (h : 0 < overlap k a a)
+    (i : Nat) (hi : i+1 < k) :
+    a[i]! < a[i+1]! ↔ a[0]! < a[1]! := by sorry
+theorem monotone {a : Word} {k : Nat} (ha : a ∈ orders k) (h : 0 < overlap k a a)
+    (i j : Nat) (hij : i < j) (hj : j < k) :
+    a[i]! < a[j]! ↔ a[0]! < a[1]! := by sorry
+theorem split_last {a : Word} (h : 1 ≤ a.length) : ∃ t l, a = t ++ [l] := by sorry
+theorem double_rotation {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 3 ≤ k) :
+    a ≠ rotate (rotate a) := by sorry
+theorem exclusive {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 3 ≤ k)
+    (h : 0 < overlap k (rotate a) (rotate a)) : overlap k a (rotate a) = 0 := by sorry
+theorem rotation_advantage {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 3 ≤ k) :
+    load k (rotate a) a < load k a (rotate a) := by sorry
+theorem reply_valid {a : Word} {k r : Nat} (ha : a ∈ orders k)
+    (hr : r ∈ List.range' 1 k) : reply a r ∈ orders k := by sorry
+theorem one_or_two {a b : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k)
+    (hb : 0 < overlap k b a) :
+    overlap k b a = if b.head? = a.getLast? then 2 else 1 := by sorry
+theorem rotation_first {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 3 ≤ k) :
+    wins k 1 (rotate a) a < wins k 1 a (rotate a) ∧ exceptional a (rotate a) = false := by sorry
+end Penney.Shift
+end
+
+section
 namespace Penney
 theorem firstDifference (n a b : ℤ) : (n - b) - (n - a) = a - b := by sorry
 end Penney

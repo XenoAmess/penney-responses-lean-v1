@@ -12,6 +12,10 @@ main theorems end to end. Some results postdate the initial Lean archive.
   one-based ranks and zero-based offsets.
 * Propagation proves the persistence of a positive total from nonnegative
   prefix weights using zero-based global ranks.
+* Shift proves the complete one-step overlap formula. Positive overlaps
+  are precisely the insertions. Rotation is the unique double overlap.
+  The shift-one load advantage and the first strict inequality for rotation
+  hold for all lengths at least three.
 * Blocks and TimeLaw prove independence for two standardized blocks of
   uniform finite orders, the first-hit decomposition, and both survival
   estimates, using Survival for the prefix ratio.

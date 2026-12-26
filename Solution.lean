@@ -1539,6 +1539,309 @@ end
 
 section
 
+/-! A direct count of one-step overlaps by deleting the final observation. -/
+namespace Penney.Shift
+open Penney.FirstHit Penney.Blocks Penney.Finite
+
+def collapse (l r : Nat) := if r ≤ l then r else r-1
+
+theorem insert_delete (l r x : Nat) :
+    liftRank (liftRank r l) (liftRank (collapse l r) x) = liftRank r (liftRank l x) := by
+  unfold liftRank collapse
+  repeat' first | split | omega
+
+theorem insert_first (l r : Nat) :
+    liftRank (liftRank r l) (collapse l r) = r := by
+  unfold liftRank collapse
+  repeat' first | split | omega
+
+theorem multiplicities {l k : Nat} (hl : l ∈ List.range' 1 k) :
+    ((List.range' 1 (k+1)).map (collapse l)).Perm (l :: List.range' 1 k) := by
+  have hp := prepend_perm (List.Perm.refl (List.range' 1 k))
+    (show l ∈ List.range' 1 (k+1) from range_iff.mpr (by have := range_iff.mp hl; omega))
+  have h := hp.symm.map (collapse l)
+  have hi : collapse l ∘ liftRank l = id := by
+    funext x
+    simp only [Function.comp_apply, id_eq, collapse, liftRank]
+    repeat' first | split | omega
+  simpa only [prepend,List.map_cons,List.map_map,hi,List.map_id,
+    show collapse l l = l by simp [collapse]] using h
+
+theorem rotate_last {t : Word} {l k : Nat}
+    (hp : (t ++ [l]).Perm (List.range' 1 k)) : (l :: t).Perm (List.range' 1 k) := by
+  exact (List.perm_append_comm (l₁ := [l])).trans hp
+
+theorem prefix_step {t : Word} {l k r : Nat}
+    (hp : (t ++ [l]).Perm (List.range' 1 (k+1))) (hr : r ∈ List.range' 1 (k+1+1)) :
+    window (prepend (t ++ [l]) r) (k+1) 0 = prepend (st t) (collapse l r) := by
+  have ht : t.length = k := by simpa using hp.length_eq
+  have hm := (List.cons.inj (reconstruct (rotate_last hp))).2
+  have hq : (r :: t.map (liftRank r) ++ [liftRank r l]).Perm (List.range' 1 (k+1+1)) := by
+    simpa [prepend] using prepend_perm hp hr
+  have he := (List.cons.inj (reconstruct (rotate_last hq))).2
+  have hlen : (r :: t.map (liftRank r)).length = k+1 := by simp [ht]
+  rw [window, prepend, List.drop_zero, List.map_append, List.map_singleton,
+      ← List.cons_append, ← hlen, List.take_left]
+  have ht' : (prepend (st t) (collapse l r)).map (liftRank (liftRank r l)) =
+      r :: t.map (liftRank r) := by
+    rw [prepend, List.map_cons, insert_first, List.map_map]
+    congr 1
+    conv => rhs; rw [← hm, List.map_map]
+    exact List.map_congr_left (fun x _ => insert_delete l r x)
+  exact (undo (liftRank r l) _).symm.trans (by rw [he, ← ht', undo])
+
+theorem table {t : Word} {l k : Nat}
+    (hp : (t ++ [l]).Perm (List.range' 1 (k+1))) :
+    ((ending (k+1) 1 (t ++ [l])).map (fun w => window w (k+1) 0)).Perm
+      ((l :: List.range' 1 (k+1)).map (prepend (st t))) := by
+  have h := (ending_prepend hp).map (fun w => window w (k+1) 0)
+  have hl := hp.mem_iff.mp (show l ∈ t ++ [l] by simp)
+  apply h.trans
+  apply List.Perm.trans _ ((multiplicities hl).map (prepend (st t)))
+  rw [List.map_map, List.map_map]
+  exact List.Perm.of_eq (List.map_congr_left (fun r hr => prefix_step hp hr))
+
+theorem base_nodup (t : Word) (k : Nat) :
+    ((List.range' 1 k).map (prepend (st t))).Nodup := by
+  apply List.pairwise_map.mpr
+  apply List.Pairwise.imp _ (List.nodup_range' 1)
+  exact fun h he => h (List.cons.inj he).1
+
+theorem overlap_formula {t : Word} {l k : Nat}
+    (hp : (t ++ [l]).Perm (List.range' 1 (k+1))) (b : Word) :
+    overlap (k+1) b (t ++ [l]) =
+      (if b ∈ (List.range' 1 (k+1)).map (prepend (st t)) then 1 else 0) +
+      (if b = l :: t then 1 else 0) := by
+  have h := (table hp).countP_eq (fun s => s == b)
+  rw [List.countP_map, List.map_cons, reconstruct (rotate_last hp),
+      List.countP_cons, ← List.count_eq_countP, (base_nodup _ _).count] at h
+  simp only [beq_iff_eq, eq_comm (a := l :: t)] at h
+  exact h
+
+def reply (a : Word) (r : Nat) := prepend (st a.dropLast) r
+
+theorem decompose {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k) :
+    ∃ t l, a = t ++ [l] := by
+  have hl : a.length = k := by simpa using (mem_orders.mp ha).length_eq
+  cases h : a.reverse with
+  | nil => simp at h; simp [h] at hl; omega
+  | cons l t => exact ⟨t.reverse,l,by simpa using congrArg List.reverse h⟩
+
+theorem rotate_eq (t : Word) (l : Nat) : rotate (t ++ [l]) = l :: t := by
+  rw [rotate, List.length_append, List.length_singleton,Nat.add_sub_cancel,List.drop_left,
+      List.take_left]
+  rfl
+
+theorem rotation_reply {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k) :
+    rotate a ∈ orders k ∧ ∃ l ∈ List.range' 1 k, a.getLast? = some l ∧ reply a l = rotate a := by
+  obtain ⟨t,l,rfl⟩ := decompose ha hk
+  cases k with
+  | zero => omega
+  | succ k =>
+    have hp := mem_orders.mp ha
+    rw [rotate_eq]
+    exact ⟨mem_orders.mpr (rotate_last hp),l,hp.mem_iff.mp (by simp),
+      List.getLast?_concat,by rw [reply,List.dropLast_concat,reconstruct (rotate_last hp)]⟩
+
+theorem count_all {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k) (b : Word) :
+    overlap k b a = (if b ∈ (List.range' 1 k).map (reply a) then 1 else 0) +
+      (if b = rotate a then 1 else 0) := by
+  obtain ⟨t,l,rfl⟩ := decompose ha hk
+  cases k with
+  | zero => omega
+  | succ k =>
+    rw [overlap_formula (mem_orders.mp ha), rotate_eq, show reply (t ++ [l]) =
+      prepend (st t) by funext r; rw [reply, List.dropLast_concat]]
+
+theorem positive_iff {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k) (b : Word) :
+    0 < overlap k b a ↔ ∃ r ∈ List.range' 1 k, reply a r = b := by
+  rw [count_all ha hk, ← List.mem_map]
+  have hr : rotate a ∈ (List.range' 1 k).map (reply a) := by
+    obtain ⟨l,hl,_,hr⟩ := (rotation_reply ha hk).2
+    exact List.mem_map.mpr ⟨l,hl,hr⟩
+  by_cases he : b = rotate a
+  · simp [he,hr]
+  · split <;> simp_all
+
+theorem double_iff {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k) (b : Word) :
+    overlap k b a = 2 ↔ b = rotate a := by
+  rw [count_all ha hk]
+  have hr : rotate a ∈ (List.range' 1 k).map (reply a) := by
+    obtain ⟨l,hl,_,hr⟩ := (rotation_reply ha hk).2
+    exact List.mem_map.mpr ⟨l,hl,hr⟩
+  by_cases he : b = rotate a
+  · simp [he, hr]
+  · rw [ite_eq_right he]; split <;> simp [he]
+
+theorem not_rotation {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 2 ≤ k) :
+    a ≠ rotate a := by
+  obtain ⟨t,l,rfl⟩ := decompose ha (by omega)
+  have hp := mem_orders.mp ha
+  have hn := (List.nodup_cons.mp ((rotate_last hp).symm.nodup (List.nodup_range' 1))).1
+  rw [rotate_eq]
+  cases t with
+  | nil => have h : 1 = k := by simpa using hp.length_eq
+           omega
+  | cons y t =>
+    intro h
+    have he : y = l := (List.cons.inj h).1
+    exact hn (by simp [he])
+
+theorem single_bound {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k)
+    {b : Word} (h : b ≠ rotate a) : overlap k b a ≤ 1 := by
+  rw [count_all ha hk, ite_eq_right h]
+  split <;> decide
+
+theorem val_at {w : Word} {i : Nat} (hi : i < w.length) : w[i]! = w[i] := by
+  rw [List.getElem!_eq_getElem?_getD, List.getElem?_eq_getElem hi]
+  rfl
+
+theorem compatible {a b : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k)
+    (h : 0 < overlap k b a) {i j : Nat} (hi : i+1 < k) (hj : j+1 < k) :
+    b[i+1]! < b[j+1]! ↔ a[i]! < a[j]! := by
+  obtain ⟨r,_,rfl⟩ := (positive_iff ha hk b).mp h
+  have hl : a.length = k := by simpa using (mem_orders.mp ha).length_eq
+  have hi' : i < a.dropLast.length := by rw [List.length_dropLast]; omega
+  have hj' : j < a.dropLast.length := by rw [List.length_dropLast]; omega
+  rw [reply, prepend, List.getElem!_cons_succ,List.getElem!_cons_succ,
+      val_at (by simp [st]; omega),val_at (by simp [st]; omega),
+      List.getElem_map,List.getElem_map, lift_lt, st_lt_iff a.dropLast hi' hj',
+      List.getElem_dropLast, List.getElem_dropLast, val_at (by omega),val_at (by omega)]
+
+theorem adjacent {a : Word} {k : Nat} (ha : a ∈ orders k) (h : 0 < overlap k a a)
+    (i : Nat) (hi : i+1 < k) :
+    a[i]! < a[i+1]! ↔ a[0]! < a[1]! := by
+  induction i with
+  | zero => rfl
+  | succ i ih =>
+    exact (compatible ha (by omega) h (by omega : i+1 < k) hi).trans (ih (by omega))
+
+theorem monotone {a : Word} {k : Nat} (ha : a ∈ orders k) (h : 0 < overlap k a a)
+    (i j : Nat) (hij : i < j) (hj : j < k) :
+    a[i]! < a[j]! ↔ a[0]! < a[1]! := by
+  induction j with
+  | zero => omega
+  | succ j ih =>
+    by_cases he : i = j
+    · subst j
+      exact adjacent ha h i hj
+    have hp := ih (by omega) (by omega)
+    have hq := adjacent ha h j hj
+    omega
+
+theorem split_last {a : Word} (h : 1 ≤ a.length) : ∃ t l, a = t ++ [l] := by
+  cases he : a.reverse with
+  | nil => simp at he; simp [he] at h
+  | cons l t => exact ⟨t.reverse,l,by simpa using congrArg List.reverse he⟩
+
+theorem double_rotation {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 3 ≤ k) :
+    a ≠ rotate (rotate a) := by
+  obtain ⟨t,l,rfl⟩ := decompose ha (by omega)
+  have ht : t.length + 1 = k := by simpa using (mem_orders.mp ha).length_eq
+  obtain ⟨u,x,rfl⟩ := split_last (a := t) (by omega)
+  have hn := (mem_orders.mp ha).symm.nodup (List.nodup_range' 1)
+  rw [rotate_eq, ← List.cons_append, rotate_eq]
+  cases u with
+  | nil => simp at ht; omega
+  | cons y u =>
+    intro he
+    have hy : y = x := (List.cons.inj he).1
+    simp [hy] at hn
+
+theorem exclusive {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 3 ≤ k)
+    (h : 0 < overlap k (rotate a) (rotate a)) : overlap k a (rotate a) = 0 := by
+  apply Classical.byContradiction
+  intro hn
+  have hr := (rotation_reply ha (by omega)).1
+  have hc := compatible hr (by omega) (Nat.pos_of_ne_zero hn)
+    (i := k-3) (j := k-2) (by omega) (by omega)
+  have hm := monotone hr h (k-3) (k-2) (by omega) (by omega)
+  have hm' := monotone hr h 0 (k-1) (by omega) (by omega)
+  obtain ⟨t,l,rfl⟩ := decompose ha (by omega)
+  have ht : t.length+1 = k := by simpa using (mem_orders.mp ha).length_eq
+  obtain ⟨u,x,rfl⟩ := split_last (a := t) (by omega)
+  have hu : u.length = k-2 := by simp at ht; omega
+  have hne : l ≠ x := by
+    rw [rotate_eq] at hr
+    have hd := (mem_orders.mp hr).symm.nodup (List.nodup_range' 1)
+    simpa using (show l ≠ x from fun he => (List.nodup_cons.mp hd).1 (by simp [he]))
+  have last : ∀ (v : Word) (z : Nat), (v ++ [z])[v.length]! = z := by
+    intro v z
+    rw [val_at (by simp),List.getElem_append_right (by omega)]
+    simp
+  rw [rotate_eq] at hm hm' hc
+  rw [List.getElem!_cons_zero] at hm
+  rw [List.getElem!_cons_zero,show k-1 = u.length+1 by omega,
+      List.getElem!_cons_succ,last] at hm'
+  rw [show k-2+1 = (u ++ [x]).length by simp;omega, last,
+    show k-3+1 = u.length by omega, val_at (by simp), List.getElem_append_left (by simp),
+    ← val_at, last] at hc
+  omega
+
+theorem rotation_advantage {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 3 ≤ k) :
+    load k (rotate a) a < load k a (rotate a) := by
+  have hr := (rotation_reply ha (by omega)).1
+  have hd := (double_iff ha (by omega) (rotate a)).mpr rfl
+  have hm := single_bound hr (by omega) (not_rotation hr (by omega))
+  have hc := single_bound hr (by omega) (double_rotation ha hk)
+  unfold load
+  by_cases h : 0 < overlap k (rotate a) (rotate a)
+  · have := exclusive ha hk h
+    omega
+  · omega
+
+theorem reply_valid {a : Word} {k r : Nat} (ha : a ∈ orders k)
+    (hr : r ∈ List.range' 1 k) : reply a r ∈ orders k := by
+  have hk : 1 ≤ k := by have := range_iff.mp hr; omega
+  cases k with
+  | zero => omega
+  | succ k =>
+    obtain ⟨t,l,rfl⟩ := decompose ha hk
+    have hp := rotate_last (mem_orders.mp ha)
+    have hm := (all_orders k).mem_iff.mp (mem_orders.mpr hp)
+    obtain ⟨s,_,hw⟩ := List.mem_flatMap.mp hm
+    obtain ⟨v,hv,he⟩ := List.mem_map.mp hw
+    have ht := congrArg st (List.cons.inj he).2
+    rw [st_lift (mem_orders.mp hv)] at ht
+    rw [reply,List.dropLast_concat,← ht]
+    exact mem_orders.mpr (prepend_perm (mem_orders.mp hv) hr)
+
+theorem one_or_two {a b : Word} {k : Nat} (ha : a ∈ orders k) (hk : 1 ≤ k)
+    (hb : 0 < overlap k b a) :
+    overlap k b a = if b.head? = a.getLast? then 2 else 1 := by
+  obtain ⟨l,_,hl,hr⟩ := (rotation_reply ha hk).2
+  obtain ⟨r,_,rfl⟩ := (positive_iff ha hk b).mp hb
+  have he : (reply a r).head? = some r := rfl
+  rw [he,hl]
+  by_cases h : r = l
+  · rw [h, ite_eq_left rfl]
+    exact (double_iff ha hk _).mpr hr
+  · have hn : reply a r ≠ rotate a := by
+      rw [← hr]
+      exact fun e => h (List.cons.inj e).1
+    rw [ite_eq_right (by simpa using h : some r ≠ some l)]
+    have := single_bound ha hk hn
+    omega
+
+theorem rotation_first {a : Word} {k : Nat} (ha : a ∈ orders k) (hk : 3 ≤ k) :
+    wins k 1 (rotate a) a < wins k 1 a (rotate a) ∧ exceptional a (rotate a) = false := by
+  have hp := (rotation_reply ha (by omega)).1
+  have hc := one_step_all (mem_orders.mp ha) (mem_orders.mp hp) (not_rotation ha (by omega))
+  have hd := rotation_advantage ha hk
+  constructor
+  · omega
+  · cases he : exceptional a (rotate a) with
+    | false => rfl
+    | true =>
+      simp [exceptional] at he
+      rcases he with (((⟨rfl,h⟩ | ⟨rfl,h⟩) | ⟨rfl,h⟩) | ⟨rfl,h⟩) <;>
+        exact False.elim ((by decide : ¬_) h)
+
+end Penney.Shift
+end
+
+section
+
 namespace Penney
 
 theorem firstDifference (n a b : ℤ) : (n - b) - (n - a) = a - b := by omega
