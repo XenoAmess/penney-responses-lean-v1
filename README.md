@@ -21,6 +21,11 @@ main theorems end to end. Some results postdate the initial Lean archive.
   estimates, using Survival for the prefix ratio.
 * Totals sums the finite-order laws, proves that all winning masses
   sum to one, and derives the normalized comparison between two races.
+* Duration identifies the survival sum with the finite first moment of
+  the stopping law. Complement gives a bijection of winning orders under
+  simultaneous value complementation, at every time and for the totals.
+
+  The remaining comparisons have additional hypotheses.
   Comparison and Opening prove inequalities on normalized weights and
   extremum selection under explicit hypotheses.
 

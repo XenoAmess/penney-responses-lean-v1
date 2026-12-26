@@ -535,6 +535,57 @@ end Penney.Shift
 end
 
 section
+namespace Penney.Complement
+open Penney.Finite Penney.FirstHit
+def flip (n : Nat) (w : Word) := w.map (fun x => n+1-x)
+theorem involution {n : Nat} {w : Word} (hw : w ∈ orders n) : flip n (flip n w) = w := by sorry
+theorem valid {n : Nat} {w : Word} (hw : w ∈ orders n) : flip n w ∈ orders n := by sorry
+theorem sides (w : Word) (x : Nat) :
+    w.countP (fun y => y < x) + w.countP (fun y => x < y) +
+      w.countP (fun y => y == x) = w.length := by sorry
+theorem standardize {n : Nat} {w : Word} (hw : w.Nodup) (hb : ∀ z ∈ w, z ≤ n) :
+    st (flip n w) = flip w.length (st w) := by sorry
+theorem window_flip {n k i : Nat} {w : Word} (hw : w ∈ orders n) (hi : i+k ≤ n) :
+    window (flip n w) k i = flip k (window w k i) := by sorry
+theorem to_winner {k d : Nat} {w a b : Word}
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hw : w ∈ winnerOrders k d a b) :
+    flip (k+d) w ∈ winnerOrders k d (flip k a) (flip k b) := by sorry
+theorem winner_table {k : Nat} {a b : Word}
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (d : Nat) :
+    ((winnerOrders k d a b).map (flip (k+d))).Perm
+      (winnerOrders k d (flip k a) (flip k b)) := by sorry
+theorem wins_at_every_time {k : Nat} {a b : Word}
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (d : Nat) :
+    wins k d (flip k a) (flip k b) = wins k d a b := by sorry
+end Penney.Complement
+end
+
+section
+namespace Penney.Duration
+open Penney.Finite Penney.TimeLaw Penney.Totals Penney.Complement
+noncomputable def stop (k : ℕ) (a b : Word) (d : ℕ) : ℝ :=
+  mass k a b d + mass k b a d
+noncomputable def tail (k : ℕ) (a b : Word) (j d : ℕ) : ℝ :=
+  if j < k+d then stop k a b d else 0
+theorem nonnegative (k : ℕ) (a b : Word) (j d : ℕ) : 0 ≤ tail k a b j d := by sorry
+theorem tail_finite {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) (j : ℕ) :
+    Summable (tail k a b j) := by sorry
+theorem tail_identity {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) (j : ℕ) :
+    f k a b j = ∑' d, tail k a b j d := by sorry
+theorem column (k : ℕ) (a b : Word) (d : ℕ) :
+    (∑' j, tail k a b j d) = ((k+d : ℕ) : ℝ) * stop k a b d := by sorry
+theorem first_moment {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    Summable (fun d => ((k+d : ℕ) : ℝ) * stop k a b d) ∧
+    duration k a b = ∑' d, ((k+d : ℕ) : ℝ) * stop k a b d := by sorry
+theorem total_flip {k : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) :
+    total k (flip k a) (flip k b) = total k a b := by sorry
+end Penney.Duration
+end
+
+section
 namespace Penney
 theorem firstDifference (n a b : ℤ) : (n - b) - (n - a) = a - b := by sorry
 end Penney

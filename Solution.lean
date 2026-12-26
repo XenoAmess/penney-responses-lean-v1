@@ -1842,6 +1842,219 @@ end
 
 section
 
+/-! Complementation of each global rank and each standardized window. -/
+namespace Penney.Complement
+open Penney.Finite Penney.FirstHit
+
+def flip (n : Nat) (w : Word) := w.map (fun x => n+1-x)
+
+theorem involution {n : Nat} {w : Word} (hw : w ∈ orders n) : flip n (flip n w) = w := by
+  rw [flip,flip,List.map_map]
+  conv => rhs; rw [← List.map_id w]
+  apply List.map_congr_left
+  intro x hx
+  have := range_iff.mp ((mem_orders.mp hw).mem_iff.mp hx)
+  simp only [Function.comp_apply,id_eq]
+  omega
+
+theorem valid {n : Nat} {w : Word} (hw : w ∈ orders n) : flip n w ∈ orders n := by
+  have hp := mem_orders.mp hw
+  have hm : ∀ x, x ∈ w ↔ 1 ≤ x ∧ x ≤ n := fun x => hp.mem_iff.trans range_iff
+  have hn : (flip n w).Nodup := by
+    apply List.pairwise_map.mpr
+    apply List.Pairwise.imp_of_mem _ (hp.symm.nodup (List.nodup_range' 1))
+    intro x y hx hy hne he
+    have := (hm x).mp hx
+    have := (hm y).mp hy
+    omega
+  apply mem_orders.mpr
+  apply (List.perm_ext_iff_of_nodup hn (List.nodup_range' 1)).mpr
+  intro x
+  rw [flip, List.mem_map,range_iff]
+  constructor
+  · rintro ⟨y,hy,rfl⟩
+    have := (hm y).mp hy
+    omega
+  · intro h
+    exact ⟨n+1-x,(hm _).mpr (by omega),by omega⟩
+
+theorem sides (w : Word) (x : Nat) :
+    w.countP (fun y => y < x) + w.countP (fun y => x < y) +
+      w.countP (fun y => y == x) = w.length := by
+  induction w with
+  | nil => rfl
+  | cons y w ih =>
+    simp only [List.countP_cons,decide_eq_true_eq,beq_iff_eq,List.length_cons]
+    split <;> split <;> split <;> omega
+
+theorem standardize {n : Nat} {w : Word} (hw : w.Nodup) (hb : ∀ z ∈ w, z ≤ n) :
+    st (flip n w) = flip w.length (st w) := by
+  simp only [st,flip,List.map_map]
+  apply List.map_congr_left
+  intro x hx
+  simp only [Function.comp_apply,List.countP_map]
+  have h : ((fun z => decide (z < n+1-x)) ∘ (fun y => n+1-y)) =
+      (fun y => decide (n+1-y < n+1-x)) := rfl
+  rw [h]
+  have he : w.countP (fun y => n+1-y < n+1-x) = w.countP (fun y => x < y) := by
+    apply List.countP_congr
+    intro y hy
+    have := hb x hx
+    have := hb y hy
+    simp only [decide_eq_true_eq]
+    omega
+  have hc := sides w x
+  rw [← List.count_eq_countP, hw.count, ite_eq_left hx] at hc
+  omega
+
+theorem window_flip {n k i : Nat} {w : Word} (hw : w ∈ orders n) (hi : i+k ≤ n) :
+    window (flip n w) k i = flip k (window w k i) := by
+  have hp := mem_orders.mp hw
+  have hl : w.length = n := by simpa using hp.length_eq
+  have hd := (hp.symm.nodup (List.nodup_range' 1)).sublist (List.drop_sublist i w)
+  have ht := hd.sublist (List.take_sublist k _)
+  have he := standardize (n := n) ht (fun z hz =>
+    (range_iff.mp (hp.mem_iff.mp (List.mem_of_mem_drop (List.mem_of_mem_take hz)))).2)
+  rw [List.length_take,List.length_drop,Nat.min_eq_left (by omega)] at he
+  simpa only [flip,window,List.map_drop,List.map_take] using he
+
+theorem to_winner {k d : Nat} {w a b : Word}
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hw : w ∈ winnerOrders k d a b) :
+    flip (k+d) w ∈ winnerOrders k d (flip k a) (flip k b) := by
+  obtain ⟨hp,he,hs⟩ := mem_winnerOrders.mp hw
+  have hm := mem_orders.mpr hp
+  refine mem_winnerOrders.mpr ⟨mem_orders.mp (valid hm),?_,?_⟩
+  · rw [window_flip hm (by omega), he]
+  · intro i hi
+    have h := window_flip (valid hm) (show i+k ≤ k+d by omega)
+    rw [involution hm] at h
+    constructor
+    · intro ht
+      rw [ht,involution ha] at h
+      exact (hs i hi).1 h
+    · intro ht
+      rw [ht,involution hb] at h
+      exact (hs i hi).2 h
+
+theorem winner_table {k : Nat} {a b : Word}
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (d : Nat) :
+    ((winnerOrders k d a b).map (flip (k+d))).Perm
+      (winnerOrders k d (flip k a) (flip k b)) := by
+  have hm : ∀ w ∈ winnerOrders k d a b, flip (k+d) (flip (k+d) w) = w :=
+    fun _ hw => involution (mem_orders.mpr (mem_winnerOrders.mp hw).1)
+  have hn : ((winnerOrders k d a b).map (flip (k+d))).Nodup := by
+    apply List.pairwise_map.mpr
+    apply List.Pairwise.imp_of_mem _ (nodup_winnerOrders _ _ _ _)
+    intro x y hx hy hne he
+    exact hne ((hm x hx).symm.trans (by rw [he,hm y hy]))
+  apply (List.perm_ext_iff_of_nodup hn (nodup_winnerOrders _ _ _ _)).mpr
+  intro w
+  rw [List.mem_map]
+  constructor
+  · rintro ⟨u,hu,rfl⟩
+    exact to_winner ha hb hu
+  · intro hw
+    have h := to_winner (valid ha) (valid hb) hw
+    rw [involution ha, involution hb] at h
+    exact ⟨_,h,involution (mem_orders.mpr (mem_winnerOrders.mp hw).1)⟩
+
+theorem wins_at_every_time {k : Nat} {a b : Word}
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (d : Nat) :
+    wins k d (flip k a) (flip k b) = wins k d a b := by
+  rw [wins_eq_length, wins_eq_length, ← (winner_table ha hb d).length_eq,List.length_map]
+
+end Penney.Complement
+end
+
+section
+
+/-! The survival sum is the first moment of the finite-order stopping law. -/
+namespace Penney.Duration
+open Penney.Finite Penney.TimeLaw Penney.Totals Penney.Complement
+
+noncomputable def stop (k : ℕ) (a b : Word) (d : ℕ) : ℝ :=
+  mass k a b d + mass k b a d
+
+noncomputable def tail (k : ℕ) (a b : Word) (j d : ℕ) : ℝ :=
+  if j < k+d then stop k a b d else 0
+
+theorem nonnegative (k : ℕ) (a b : Word) (j d : ℕ) : 0 ≤ tail k a b j d := by
+  unfold tail
+  split
+  · exact add_nonneg (mass_nonneg ..) (mass_nonneg ..)
+  · exact le_rfl
+
+theorem tail_finite {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) (j : ℕ) :
+    Summable (tail k a b j) := by
+  apply Summable.of_nonneg_of_le (nonnegative k a b j) _
+    ((finite_mass hk ha hb hne).add (finite_mass hk hb ha hne.symm))
+  intro d
+  unfold tail
+  split
+  · exact le_rfl
+  · exact add_nonneg (mass_nonneg ..) (mass_nonneg ..)
+
+theorem tail_identity {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) (j : ℕ) :
+    f k a b j = ∑' d, tail k a b j d := by
+  induction j with
+  | zero =>
+    have ht : ∀ d, tail k a b 0 d = mass k a b d + mass k b a d :=
+      fun d => ite_eq_left (by omega : 0 < k+d)
+    rw [early k 0 a b hk,tsum_congr ht,
+      (finite_mass hk ha hb hne).tsum_add (finite_mass hk hb ha hne.symm)]
+    exact (exhaustive hk ha hb hne).symm
+  | succ j ih =>
+    by_cases hl : j+1 < k
+    · have he : ∀ d, tail k a b (j+1) d = tail k a b j d := by
+        intro d
+        rw [tail,tail,ite_eq_left (by omega),ite_eq_left (by omega)]
+      rw [tsum_congr he, ← ih, early k (j+1) a b hl, early k j a b (by omega)]
+    let m := j+1-k
+    have hm : k+m = j+1 := by omega
+    have h := first_loss (K := ℝ) k m hk hne
+    rw [show k-1+m = j by omega,hm] at h
+    have hs := (tail_finite hk ha hb hne j).tsum_eq_add_tsum_ite m
+    have he : ∀ d, (if d = m then 0 else tail k a b j d) = tail k a b (j+1) d := by
+      intro d
+      unfold tail
+      split <;> split <;> first | rfl | omega | (split <;> first | rfl | omega)
+    have ht : tail k a b j m = mass k a b m + mass k b a m := by
+      rw [tail,ite_eq_left (by omega)]; rfl
+    rw [tsum_congr he,ht,← ih] at hs
+    linarith
+
+theorem column (k : ℕ) (a b : Word) (d : ℕ) :
+    (∑' j, tail k a b j d) = ((k+d : ℕ) : ℝ) * stop k a b d := by
+  rw [tsum_eq_sum (s := Finset.range (k+d))]
+  · have h : ∀ j ∈ Finset.range (k+d), tail k a b j d = stop k a b d := by
+      intro j hj
+      exact ite_eq_left (Finset.mem_range.mp hj)
+    rw [Finset.sum_congr rfl h, Finset.sum_const,Finset.card_range,nsmul_eq_mul]
+  · intro j hj
+    exact ite_eq_right (fun h => hj (Finset.mem_range.mpr h))
+
+theorem first_moment {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    Summable (fun d => ((k+d : ℕ) : ℝ) * stop k a b d) ∧
+    duration k a b = ∑' d, ((k+d : ℕ) : ℝ) * stop k a b d := by
+  have hs : Summable (Function.uncurry (tail k a b)) := by
+    apply (summable_prod_of_nonneg (fun p => nonnegative k a b p.1 p.2)).mpr
+    exact ⟨tail_finite hk ha hb hne, (finite_duration ha hb hne).congr (tail_identity hk ha hb hne)⟩
+  constructor
+  · exact hs.prod_symm.prod.congr (column k a b)
+  · rw [duration,tsum_congr (tail_identity hk ha hb hne),← hs.tsum_comm,tsum_congr (column k a b)]
+
+theorem total_flip {k : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) :
+    total k (flip k a) (flip k b) = total k a b := by
+  exact tsum_congr (fun d => by rw [mass,mass,wins_at_every_time ha hb])
+
+end Penney.Duration
+end
+
+section
+
 namespace Penney
 
 theorem firstDifference (n a b : ℤ) : (n - b) - (n - a) = a - b := by omega

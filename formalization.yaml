@@ -4,8 +4,9 @@ project:
     Formalizes first-window enumeration, the signed one-step identity,
     necessary conditions for strict fixed-time superiority, several finite
     exclusions, the one-step rotation advantage, propagation, block
-    independence in uniform orders, summable
-    survival, exhaustion of winning masses and normalized comparisons.
+    independence in uniform orders, complement invariance, summable
+    survival, the tail-sum identity, exhaustion of winning masses
+    and normalized comparisons.
     This is a partial formalization of the cited article.
   authors: ["Jin Xu"]
   responsible_maintainers: ["Jin Xu"]
