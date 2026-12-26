@@ -5,6 +5,13 @@ Jin Xu · [Preprint 1.0](https://doi.org/10.5281/zenodo.25657894) · [Statement 
 This snapshot covers parts of the proofs. It does not establish the three
 main theorems end to end. Some results postdate the initial Lean archive.
 
+* IID, RankLaw and Race use any real probability measure with zero
+  singleton masses. The joint law of every initial segment of the process
+  is the corresponding finite product measure. All orders have probability
+  1/n!, and comparisons of their ranks agree with those of the observations
+  almost surely. The direct window event and the counted event agree at
+  every offset. The race terminates almost surely, the sum gives its win
+  probability, and the necessity direction of Theorem 3 holds for that process.
 * Finite and FirstHit count global orders. For every length the first
   window has one winning order per label. The difference at the next time
   is the signed one-step load. Strict superiority at every later time
@@ -29,7 +36,7 @@ main theorems end to end. Some results postdate the initial Lean archive.
   Comparison and Opening prove inequalities on normalized weights and
   extremum selection under explicit hypotheses.
 
-Still missing are the link from iid atomless samples to finite orders, general overlap classifications,
+Still missing are the general overlap classifications,
 all uniform error estimates, the small-length certificates as a whole and
 their integration into the main theorems. In particular the statements about
 an abstract ordered field do not by themselves instantiate a race.

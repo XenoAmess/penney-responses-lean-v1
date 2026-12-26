@@ -8,6 +8,11 @@ public import Mathlib.Data.Nat.Factorial.Basic
 public import Mathlib.Tactic.Positivity
 public import Mathlib.Tactic.Ring
 public import Mathlib.Topology.Algebra.InfiniteSum.Real
+public import Mathlib.MeasureTheory.Constructions.Pi
+public import Mathlib.MeasureTheory.Measure.Prod
+public import Mathlib.MeasureTheory.Constructions.BorelSpace.Basic
+public import Mathlib.Data.Fin.Tuple.Sort
+public import Mathlib.Data.Fintype.Perm
 
 @[expose] public section
 section
@@ -2051,6 +2056,459 @@ theorem total_flip {k : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orde
   exact tsum_congr (fun d => by rw [mass,mass,wins_at_every_time ha hb])
 
 end Penney.Duration
+end
+
+section
+
+/-! Strict order chambers for a finite iid sample with any atomless real law. -/
+namespace Penney.IID
+open MeasureTheory Filter Set
+
+noncomputable def sample (μ : Measure ℝ) (n : ℕ) : Measure (Fin n → ℝ) :=
+  Measure.pi (fun _ => μ)
+
+def chamber {n : ℕ} (σ : Equiv.Perm (Fin n)) : Set (Fin n → ℝ) :=
+  {x | StrictMono (x ∘ σ)}
+
+theorem no_tie (μ : Measure ℝ) [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0)
+    {n : ℕ} {i j : Fin (n+1)} (hij : i ≠ j) :
+    ∀ᵐ x ∂sample μ (n+1), x i ≠ x j := by
+  obtain ⟨t,rfl⟩ := Fin.exists_succAbove_eq hij.symm
+  have he : ∀ᵐ z ∂μ.prod (sample μ n), z.1 ≠ z.2 t := by
+    unfold sample
+    refine (Measure.ae_prod_iff_ae_ae ?_).mpr ?_
+    · have ht : Measurable (fun y : Fin n → ℝ => y t) := measurable_pi_apply t
+      exact (measurableSet_eq_fun measurable_fst (ht.comp measurable_snd)).compl
+    · apply Eventually.of_forall
+      intro x
+      have hx : ∀ᵐ y ∂μ, x ≠ y := by
+        rw [ae_iff]
+        simpa [eq_comm (a := x)] using hn x
+      exact (Measure.tendsto_eval_ae_ae (μ := fun _ : Fin n => μ) (i := t)).eventually hx
+  exact (measurePreserving_piFinSuccAbove (fun _ => μ) i).quasiMeasurePreserving.ae he
+
+theorem no_ties (μ : Measure ℝ) [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0) (n : ℕ) :
+    ∀ᵐ x ∂sample μ n, Function.Injective x := by
+  cases n with
+  | zero => exact Eventually.of_forall fun _ i _ _ => Fin.elim0 i
+  | succ n =>
+    have h : ∀ᵐ x ∂sample μ (n+1), ∀ i j, x i = x j → i = j := by
+      apply ae_all_iff.mpr
+      intro i
+      apply ae_all_iff.mpr
+      intro j
+      by_cases he : i = j
+      · exact Eventually.of_forall fun _ _ => he
+      · exact (no_tie μ hn he).mono fun _ hn he => False.elim (hn he)
+    exact h.mono fun _ hx _ _ he => hx _ _ he
+
+theorem measurable {n : ℕ} (σ : Equiv.Perm (Fin n)) : MeasurableSet (chamber σ) := by
+  have he : chamber σ = ⋂ i, ⋂ j, ⋂ (_ : i < j),
+      {x : Fin n → ℝ | x (σ i) < x (σ j)} := by
+    ext x
+    simp only [chamber,mem_ofPred_eq,mem_iInter]
+    exact ⟨fun hx i j h => hx h, fun hx _ _ h => hx _ _ h⟩
+  rw [he]
+  exact MeasurableSet.iInter fun i => MeasurableSet.iInter fun j =>
+    MeasurableSet.iInter fun _ => measurableSet_lt (measurable_pi_apply _) (measurable_pi_apply _)
+
+theorem unique {n : ℕ} {x : Fin n → ℝ} {σ τ : Equiv.Perm (Fin n)}
+    (hs : x ∈ chamber σ) (ht : x ∈ chamber τ) : σ = τ := by
+  change StrictMono (x ∘ σ) at hs
+  change StrictMono (x ∘ τ) at ht
+  have hi : Function.Injective x := by
+    intro a b he
+    apply σ.symm.injective
+    apply hs.injective
+    simpa using he
+  apply Equiv.ext
+  intro i
+  exact hi (congrFun (Tuple.unique_monotone hs.monotone ht.monotone) i)
+
+theorem exchangeable (μ : Measure ℝ) [IsProbabilityMeasure μ] {n : ℕ}
+    (σ : Equiv.Perm (Fin n)) :
+    sample μ n (chamber σ) = sample μ n (chamber (Equiv.refl _)) := by
+  have h := (measurePreserving_piCongrLeft (fun _ => μ) σ.symm).measure_preimage
+    (measurable (Equiv.refl _)).nullMeasurableSet
+  have e : (MeasurableEquiv.piCongrLeft (fun _ => ℝ) σ.symm) ⁻¹'
+      (chamber (Equiv.refl _)) = chamber σ := by
+    ext x
+    have he : MeasurableEquiv.piCongrLeft (fun _ => ℝ) σ.symm x = x ∘ σ := by
+      funext i
+      rw [MeasurableEquiv.coe_piCongrLeft,Equiv.piCongrLeft_apply_eq_cast]
+      rfl
+    rw [mem_preimage,he]
+    rfl
+  rw [e] at h
+  exact h
+
+theorem uniform (μ : Measure ℝ) [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0) {n : ℕ}
+    (σ : Equiv.Perm (Fin n)) :
+    (sample μ n (chamber σ)).toReal = 1 / (n.factorial : ℝ) := by
+  have hu : (⋃ τ : Equiv.Perm (Fin n), chamber τ) =ᵐ[sample μ n] (Set.univ : Set (Fin n → ℝ)) := by
+    apply (no_ties μ hn n).mono
+    intro x hx
+    exact ⟨fun _ => mem_univ _, fun _ => mem_iUnion.mpr ⟨Tuple.sort x,
+      (Tuple.monotone_sort x).strictMono_of_injective (hx.comp (Tuple.sort x).injective)⟩⟩
+  have hd : Pairwise (Function.onFun Disjoint (@chamber n)) :=
+    fun _ _ hn => Set.disjoint_left.mpr fun _ hs ht => hn (unique hs ht)
+  have hp : IsProbabilityMeasure (sample μ n) := by unfold sample; infer_instance
+  have h := measure_congr hu
+  rw [measure_iUnion hd measurable,measure_univ,tsum_fintype] at h
+  rw [Finset.sum_congr rfl (fun τ _ => exchangeable μ τ)] at h
+  rw [Finset.sum_const, Finset.card_univ, Fintype.card_perm, Fintype.card_fin,nsmul_eq_mul] at h
+  have hr := congrArg ENNReal.toReal h
+  rw [ENNReal.toReal_mul, ENNReal.toReal_natCast, ENNReal.toReal_one] at hr
+  have hn : 0 < (n.factorial : ℝ) := Nat.cast_pos.mpr (Nat.factorial_pos _)
+  rw [exchangeable μ, eq_div_iff hn.ne', mul_comm]
+  exact hr
+
+end Penney.IID
+end
+
+section
+
+/-! From geometric order chambers to the very same one-based lists as the counters. -/
+namespace Penney.RankLaw
+open MeasureTheory Filter Set Penney.IID Penney.Finite Penney.FirstHit Penney.TimeLaw
+
+def ranks {n : ℕ} (σ : Equiv.Perm (Fin n)) : Word :=
+  List.ofFn fun i => (σ.symm i).val + 1
+
+theorem ranks_mem {n : ℕ} (σ : Equiv.Perm (Fin n)) : ranks σ ∈ orders n := by
+  apply mem_orders.mpr
+  have hn : (ranks σ).Nodup := by
+    apply List.nodup_ofFn.mpr
+    exact fun _ _ he => σ.symm.injective (Fin.ext (Nat.add_right_cancel he))
+  apply (List.perm_ext_iff_of_nodup hn (List.nodup_range' 1)).mpr
+  intro x
+  rw [ranks,List.mem_ofFn,range_iff]
+  constructor
+  · rintro ⟨i,rfl⟩
+    have := (σ.symm i).isLt
+    omega
+  · intro hx
+    refine ⟨σ ⟨x-1,by omega⟩,?_⟩
+    rw [Equiv.symm_apply_apply]
+    simp only
+    omega
+
+theorem ranks_injective (n : ℕ) : Function.Injective (@ranks n) := by
+  intro σ τ he
+  have hf := List.ofFn_injective he
+  have h : σ.symm = τ.symm := by
+    apply Equiv.ext
+    intro i
+    exact Fin.ext (Nat.add_right_cancel (congrFun hf i))
+  exact congrArg Equiv.symm h
+
+theorem rank_image (n : ℕ) :
+    Finset.univ.image (@ranks n) = (orders n).toFinset := by
+  apply Finset.eq_of_subset_of_card_le
+  · intro w hw
+    obtain ⟨σ,_,rfl⟩ := Finset.mem_image.mp hw
+    exact List.mem_toFinset.mpr (ranks_mem σ)
+  · rw [List.toFinset_card_of_nodup (nodup_orders _), cardinality,
+        Finset.card_image_of_injective _ (ranks_injective n),
+        Finset.card_univ,Fintype.card_perm,Fintype.card_fin]
+
+theorem selected (n : ℕ) (p : Word → Bool) :
+    Fintype.card {σ : Equiv.Perm (Fin n) // p (ranks σ) = true} = (orders n).countP p := by
+  rw [Fintype.card_subtype, List.countP_eq_length_filter,
+    ← List.toFinset_card_of_nodup ((nodup_orders n).filter p),
+    List.toFinset_filter,← rank_image,Finset.filter_image,
+    Finset.card_image_of_injective _ (ranks_injective n)]
+
+noncomputable def order {n : ℕ} (x : Fin n → ℝ) : Word := ranks (Tuple.sort x)
+
+theorem sorted {n : ℕ} {x : Fin n → ℝ} (hx : Function.Injective x) :
+    x ∈ chamber (Tuple.sort x) :=
+  (Tuple.monotone_sort x).strictMono_of_injective (hx.comp (Tuple.sort x).injective)
+
+theorem actual_comparison {n : ℕ} {x : Fin n → ℝ} (hx : Function.Injective x)
+    (i j : Fin n) : (order x)[i.val]! < (order x)[j.val]! ↔ x i < x j := by
+  have hp : StrictMono (x ∘ Tuple.sort x) := sorted hx
+  have he := hp.lt_iff_lt (a := (Tuple.sort x).symm i) (b := (Tuple.sort x).symm j)
+  simp only [Function.comp_apply,Equiv.apply_symm_apply] at he
+  simpa [order,ranks,List.getElem!_eq_getElem?_getD,List.getElem?_eq_getElem,i.isLt,j.isLt]
+    using he.symm
+
+theorem probability (μ : Measure ℝ) [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0)
+    (n : ℕ) (p : Word → Bool) :
+    (sample μ n {x | p (order x) = true}).toReal = prob n p := by
+  let S := {σ : Equiv.Perm (Fin n) // p (ranks σ) = true}
+  have hu : {x : Fin n → ℝ | p (order x) = true} =ᵐ[sample μ n] ⋃ s : S, chamber s.val := by
+    apply (no_ties μ hn n).mono
+    intro x hx
+    constructor
+    · intro h
+      exact mem_iUnion.mpr ⟨⟨Tuple.sort x,h⟩, sorted hx⟩
+    · intro h
+      obtain ⟨s,hs⟩ := mem_iUnion.mp h
+      have he := IID.unique (sorted hx) hs
+      change p (ranks (Tuple.sort x)) = true
+      rw [he]
+      exact s.property
+  have hd : Pairwise (Function.onFun Disjoint (fun s : S => chamber s.val)) :=
+    fun _ _ h => Set.disjoint_left.mpr fun _ h₁ h₂ => h (Subtype.ext (IID.unique h₁ h₂))
+  have hp : IsProbabilityMeasure (sample μ n) := by unfold sample; infer_instance
+  rw [measure_congr hu,measure_iUnion hd (fun _ => IID.measurable _),tsum_fintype,
+      ENNReal.toReal_sum (fun _ _ => measure_ne_top _ _)]
+  rw [Finset.sum_congr rfl (fun s _ => IID.uniform μ hn s.val),Finset.sum_const,
+      Finset.card_univ,nsmul_eq_mul]
+  change (Fintype.card {σ : Equiv.Perm (Fin n) // p (ranks σ) = true} : ℝ) *
+    (1 / (n.factorial : ℝ)) = _
+  rw [selected, ← mul_div_assoc, mul_one, prob]
+
+theorem winner_mass (μ : Measure ℝ) [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0)
+    (k d : ℕ) (a b : Word) :
+    (sample μ (k+d) {x | order x ∈ winnerOrders k d a b}).toReal = mass k a b d := by
+  let p := fun w => decide (w ∈ winnerOrders k d a b)
+  have e : {x : Fin (k+d) → ℝ | order x ∈ winnerOrders k d a b} =
+      {x | p (order x) = true} := by ext; simp [p]
+  have he : wins k d a b = ((orders (k+d)).filter p).length := by
+    apply wins_eq_count ((nodup_orders _).filter _)
+    intro w
+    simp [p,mem_winnerOrders,mem_orders]
+  rw [e, probability μ hn, prob, mass,he,List.countP_eq_length_filter]
+
+end Penney.RankLaw
+end
+
+section
+
+/-! First winners on a single process. The iid law is expressed by its product marginals. -/
+namespace Penney.Race
+open MeasureTheory Filter Set Penney.IID Penney.RankLaw Penney.Finite Penney.TimeLaw
+
+def segment (x : ℕ → ℝ) (n : ℕ) (j : Fin n) := x j.val
+
+noncomputable def pattern (x : ℕ → ℝ) (k i : ℕ) : Word :=
+  (List.finRange k).map fun j =>
+    (List.finRange k).countP (fun t => x (i+t.val) < x (i+j.val)) + 1
+
+def first (x : ℕ → ℝ) (k : ℕ) (a b : Word) (d : ℕ) : Prop :=
+  pattern x k d = b ∧ ∀ i < d, pattern x k i ≠ a ∧ pattern x k i ≠ b
+
+theorem raw_window {x : ℕ → ℝ} {n : ℕ} (hx : Function.Injective (segment x n))
+    {k i : ℕ} (hi : i+k ≤ n) :
+    window (order (segment x n)) k i = pattern x k i := by
+  let w := order (segment x n)
+  have hw : w.length = n := by simp [w,order,ranks]
+  have he : (w.drop i).take k = (List.finRange k).map (fun j => w[i+j.val]!) := by
+    apply List.ext_getElem
+    · simp [hw,Nat.min_eq_left (by omega : k ≤ n-i)]
+    · intro j h₁ h₂
+      rw [List.getElem_take,List.getElem_drop,List.getElem_map,List.getElem_finRange]
+      exact (Shift.val_at (by simp at h₂; omega : i+j < w.length)).symm
+  change st ((w.drop i).take k) = _
+  rw [he,st,List.map_map,pattern]
+  apply List.map_congr_left
+  intro j _
+  simp only [Function.comp_apply,List.countP_map]
+  congr 1
+  apply List.countP_congr
+  intro t _
+  simp only [Function.comp_apply,decide_eq_true_eq]
+  exact actual_comparison hx ⟨i+t.val,by omega⟩ ⟨i+j.val,by omega⟩
+
+theorem first_iff {x : ℕ → ℝ} {k d : ℕ} (hx : Function.Injective (segment x (k+d)))
+    (a b : Word) :
+    order (segment x (k+d)) ∈ winnerOrders k d a b ↔ first x k a b d := by
+  have hm : (order (segment x (k+d))).Perm (List.range' 1 (k+d)) :=
+    mem_orders.mp (ranks_mem (Tuple.sort (segment x (k+d))))
+  rw [mem_winnerOrders, and_iff_right hm,raw_window hx (by omega),first]
+  apply and_congr_right
+  intro _
+  exact forall_congr' fun i => forall_congr' fun hi => by rw [raw_window hx (by omega)]
+
+def winning (k d : ℕ) (a b : Word) : Set (Fin (k+d) → ℝ) :=
+  {x | Function.Injective x ∧ order x ∈ winnerOrders k d a b}
+
+theorem win_measurable (k d : ℕ) (a b : Word) : MeasurableSet (winning k d a b) := by
+  let S := {σ : Equiv.Perm (Fin (k+d)) // ranks σ ∈ winnerOrders k d a b}
+  have hu : winning k d a b = ⋃ s : S, chamber s.val := by
+    ext x
+    constructor
+    · rintro ⟨hx,hw⟩
+      exact mem_iUnion.mpr ⟨⟨Tuple.sort x,hw⟩,sorted hx⟩
+    · intro h
+      obtain ⟨s,hs⟩ := mem_iUnion.mp h
+      have hs' : StrictMono (x ∘ s.val) := hs
+      have hi : Function.Injective x := by
+        intro u v he
+        apply s.val.symm.injective
+        apply hs'.injective
+        simpa using he
+      refine ⟨hi,?_⟩
+      rw [order, IID.unique (sorted hi) hs]
+      exact s.property
+  rw [hu]
+  exact MeasurableSet.iUnion fun _ => IID.measurable _
+
+variable {Ω : Type*} [MeasurableSpace Ω]
+
+def iid (P : Measure Ω) (μ : Measure ℝ) (X : Ω → ℕ → ℝ) :=
+  ∀ n, MeasurePreserving (fun ω => segment (X ω) n) P (sample μ n)
+
+def at_offset (X : Ω → ℕ → ℝ) (k : ℕ) (a b : Word) (d : ℕ) : Set Ω :=
+  (fun ω => segment (X ω) (k+d)) ⁻¹' winning k d a b
+
+theorem distinct_times (X : Ω → ℕ → ℝ) (k : ℕ) (a b : Word) :
+    Pairwise (Function.onFun Disjoint (at_offset X k a b)) := by
+  intro d e hne
+  apply Set.disjoint_left.mpr
+  intro ω hd he
+  change Function.Injective _ ∧ _ at hd he
+  have h₁ := (first_iff hd.1 a b).mp hd.2
+  have h₂ := (first_iff he.1 a b).mp he.2
+  rcases lt_or_gt_of_ne hne with h | h
+  · exact (h₂.2 d h).2 h₁.1
+  · exact (h₁.2 e h).2 h₂.1
+
+theorem at_mass {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    (k : ℕ) (a b : Word) (d : ℕ) :
+    (P (at_offset X k a b d)).toReal = mass k a b d := by
+  have he : winning k d a b =ᵐ[sample μ (k+d)] {x | order x ∈ winnerOrders k d a b} := by
+    apply (no_ties μ hn _).mono
+    exact fun _ hx => and_iff_right hx
+  rw [at_offset, (hi _).measure_preimage (win_measurable _ _ _ _).nullMeasurableSet,
+      measure_congr he, winner_mass μ hn]
+
+theorem offset_ae {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    (k : ℕ) (a b : Word) (d : ℕ) :
+    at_offset X k a b d =ᵐ[P] {ω | first (X ω) k a b d} := by
+  apply ((hi (k+d)).quasiMeasurePreserving.ae (no_ties μ hn _)).mono
+  intro ω hx
+  exact (and_iff_right hx).trans (first_iff hx a b)
+
+theorem win_probability {P : Measure Ω} [IsProbabilityMeasure P]
+    {μ : Measure ℝ} [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0)
+    {X : Ω → ℕ → ℝ} (hi : iid P μ X) (k : ℕ) (a b : Word) :
+    (P {ω | ∃ d, first (X ω) k a b d}).toReal = Totals.total k a b := by
+  have he : {ω | ∃ d, first (X ω) k a b d} =ᵐ[P] ⋃ d, at_offset X k a b d := by
+    have h : ∀ᵐ ω ∂P, ∀ d, ω ∈ at_offset X k a b d ↔ first (X ω) k a b d :=
+      ae_all_iff.mpr fun d => offset_ae hn hi k a b d
+    apply h.mono
+    intro ω hw
+    simp only [mem_ofPred_eq, mem_iUnion, hw]
+  have hm : ∀ d, MeasurableSet (at_offset X k a b d) :=
+    fun _ => (win_measurable ..).preimage (hi _).measurable
+  rw [measure_congr he, measure_iUnion (distinct_times X k a b) hm,
+    ENNReal.tsum_toReal_eq (fun _ => measure_ne_top _ _)]
+  exact tsum_congr (at_mass hn hi k a b)
+
+theorem process_injective {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X) :
+    ∀ᵐ ω ∂P, Function.Injective (X ω) := by
+  have h : ∀ᵐ ω ∂P, ∀ n, Function.Injective (segment (X ω) n) :=
+    ae_all_iff.mpr fun n => (hi n).quasiMeasurePreserving.ae (no_ties μ hn n)
+  apply h.mono
+  intro ω hω i j he
+  exact congrArg Fin.val (hω (i+j+1) (a₁ := ⟨i,by omega⟩) (a₂ := ⟨j,by omega⟩) he)
+
+theorem process_mass {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    (k : ℕ) (a b : Word) (d : ℕ) :
+    (P {ω | first (X ω) k a b d}).toReal = mass k a b d := by
+  rw [← measure_congr (offset_ae hn hi k a b d),at_mass hn hi]
+
+theorem incompatible {x : ℕ → ℝ} {a b : Word} (hne : a ≠ b) {k d e : ℕ}
+    (hd : first x k a b d) (he : first x k b a e) : False := by
+  rcases lt_trichotomy d e with h | h | h
+  · exact (he.2 d h).1 hd.1
+  · subst e
+    exact hne (he.1.symm.trans hd.1)
+  · exact (hd.2 e h).1 he.1
+
+theorem terminates {P : Measure Ω} [IsProbabilityMeasure P]
+    {μ : Measure ℝ} [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0)
+    {X : Ω → ℕ → ℝ} (hi : iid P μ X) {k : ℕ} (hk : 1 ≤ k)
+    {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    ∀ᵐ ω ∂P, (∃ d, first (X ω) k a b d) ∨ (∃ d, first (X ω) k b a d) := by
+  let W := fun u v => ⋃ d, at_offset X k u v d
+  have hm : ∀ u v, MeasurableSet (W u v) := fun u v =>
+    MeasurableSet.iUnion fun _ => (win_measurable ..).preimage (hi _).measurable
+  have hd : Disjoint (W a b) (W b a) := by
+    apply Set.disjoint_left.mpr
+    intro ω h₁ h₂
+    obtain ⟨d,hd⟩ := mem_iUnion.mp h₁
+    obtain ⟨e,he⟩ := mem_iUnion.mp h₂
+    change Function.Injective _ ∧ _ at hd he
+    exact incompatible hne ((first_iff hd.1 a b).mp hd.2) ((first_iff he.1 b a).mp he.2)
+  have ht : ∀ u v, (P (W u v)).toReal = Totals.total k u v := by
+    intro u v
+    have hs : ∀ d, MeasurableSet (at_offset X k u v d) :=
+      fun _ => (win_measurable ..).preimage (hi _).measurable
+    rw [show W u v = ⋃ d, at_offset X k u v d from rfl,
+        measure_iUnion (distinct_times X k u v) hs,
+        ENNReal.tsum_toReal_eq (fun _ => measure_ne_top _ _)]
+    exact tsum_congr (at_mass hn hi k u v)
+  have h1 : P (W a b ∪ W b a) = 1 := by
+    apply (ENNReal.toReal_eq_one_iff _).mp
+    rw [measure_union hd (hm b a), ENNReal.toReal_add (measure_ne_top _ _) (measure_ne_top _ _),
+      ht, ht, Totals.exhaustive hk ha hb hne]
+  have h : ∀ᵐ ω ∂P, ω ∈ W a b ∪ W b a := by
+    rw [ae_iff]
+    exact (prob_compl_eq_one_sub ((hm a b).union (hm b a))).trans (by rw [h1,tsub_self])
+  apply h.mono
+  intro ω hw
+  rcases hw with h₁ | h₂
+  · obtain ⟨d,hd⟩ := mem_iUnion.mp h₁
+    change Function.Injective _ ∧ _ at hd
+    exact .inl ⟨d,(first_iff hd.1 a b).mp hd.2⟩
+  · obtain ⟨d,hd⟩ := mem_iUnion.mp h₂
+    change Function.Injective _ ∧ _ at hd
+    exact .inr ⟨d,(first_iff hd.1 b a).mp hd.2⟩
+
+noncomputable def p (P : Measure Ω) (X : Ω → ℕ → ℝ) (k : ℕ) (a b : Word) : ℝ :=
+  (P {ω | ∃ d, first (X ω) k a b d}).toReal
+
+noncomputable def advantage (P : Measure Ω) (X : Ω → ℕ → ℝ)
+    (k : ℕ) (a b : Word) (d : ℕ) : ℝ :=
+  (P {ω | first (X ω) k a b d}).toReal - (P {ω | first (X ω) k b a d}).toReal
+
+theorem strict_iff {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    (k : ℕ) (a b : Word) (d : ℕ) :
+    0 < advantage P X k a b d ↔ wins k d b a < wins k d a b := by
+  rw [advantage,process_mass hn hi, process_mass hn hi, sub_pos, mass,mass,
+      div_lt_div_iff_of_pos_right (fac _),Nat.cast_lt]
+
+theorem necessary {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    {k : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b)
+    (h : ∀ d, 0 < d → 0 < advantage P X k a b d) :
+    load k b a < load k a b ∧ exceptional a b = false := by
+  exact FirstHit.necessary (mem_orders.mp ha) (mem_orders.mp hb) hne
+    (fun d hd => (strict_iff hn hi k a b d).mp (h d hd))
+
+theorem tie_at_six {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    {a b : Word} (he : exceptional a b = true) : advantage P X 4 a b 2 = 0 := by
+  obtain ⟨_,_,h₁,h₂⟩ := four_tie_counts he
+  rw [advantage,process_mass hn hi, process_mass hn hi, mass,mass,h₁,h₂,sub_self]
+
+theorem first_rotation {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    {k : ℕ} {a : Word} (ha : a ∈ orders k) (hk : 3 ≤ k) :
+    0 < advantage P X k a (rotate a) 1 := by
+  exact (strict_iff hn hi _ _ _ _).mpr (Shift.rotation_first ha hk).1
+
+theorem compare_replies {P : Measure Ω} [IsProbabilityMeasure P]
+    {μ : Measure ℝ} [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0)
+    {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    {k : ℕ} {a b c : Word} (hk : 1 ≤ k) (ha : a ∈ orders k)
+    (hb : b ∈ orders k) (hc : c ∈ orders k) (hab : a ≠ b) (hac : a ≠ c) :
+    p P X k a c < p P X k a b ↔
+      0 < Totals.weight k a b * Totals.weight k c a -
+        Totals.weight k a c * Totals.weight k b a := by
+  rw [p,p,win_probability hn hi,win_probability hn hi]
+  exact Totals.compare_games hk ha hb hab ha hc hac
+
+end Penney.Race
 end
 
 section

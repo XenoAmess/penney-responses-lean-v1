@@ -6,7 +6,8 @@ project:
     exclusions, the one-step rotation advantage, propagation, block
     independence in uniform orders, complement invariance, summable
     survival, the tail-sum identity, exhaustion of winning masses
-    and normalized comparisons.
+    and normalized comparisons. Connects the count law to iid atomless
+    samples and proves almost sure termination on the observation process.
     This is a partial formalization of the cited article.
   authors: ["Jin Xu"]
   responsible_maintainers: ["Jin Xu"]

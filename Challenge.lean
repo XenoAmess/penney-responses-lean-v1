@@ -8,6 +8,11 @@ public import Mathlib.Data.Nat.Factorial.Basic
 public import Mathlib.Tactic.Positivity
 public import Mathlib.Tactic.Ring
 public import Mathlib.Topology.Algebra.InfiniteSum.Real
+public import Mathlib.MeasureTheory.Constructions.Pi
+public import Mathlib.MeasureTheory.Measure.Prod
+public import Mathlib.MeasureTheory.Constructions.BorelSpace.Basic
+public import Mathlib.Data.Fin.Tuple.Sort
+public import Mathlib.Data.Fintype.Perm
 
 @[expose] public section
 section
@@ -583,6 +588,138 @@ theorem first_moment {k : ℕ} {a b : Word} (hk : 1 ≤ k)
 theorem total_flip {k : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) :
     total k (flip k a) (flip k b) = total k a b := by sorry
 end Penney.Duration
+end
+
+section
+namespace Penney.IID
+open MeasureTheory Filter Set
+noncomputable def sample (μ : Measure ℝ) (n : ℕ) : Measure (Fin n → ℝ) :=
+  Measure.pi (fun _ => μ)
+def chamber {n : ℕ} (σ : Equiv.Perm (Fin n)) : Set (Fin n → ℝ) :=
+  {x | StrictMono (x ∘ σ)}
+theorem no_tie (μ : Measure ℝ) [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0)
+    {n : ℕ} {i j : Fin (n+1)} (hij : i ≠ j) :
+    ∀ᵐ x ∂sample μ (n+1), x i ≠ x j := by sorry
+theorem no_ties (μ : Measure ℝ) [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0) (n : ℕ) :
+    ∀ᵐ x ∂sample μ n, Function.Injective x := by sorry
+theorem measurable {n : ℕ} (σ : Equiv.Perm (Fin n)) : MeasurableSet (chamber σ) := by sorry
+theorem unique {n : ℕ} {x : Fin n → ℝ} {σ τ : Equiv.Perm (Fin n)}
+    (hs : x ∈ chamber σ) (ht : x ∈ chamber τ) : σ = τ := by sorry
+theorem exchangeable (μ : Measure ℝ) [IsProbabilityMeasure μ] {n : ℕ}
+    (σ : Equiv.Perm (Fin n)) :
+    sample μ n (chamber σ) = sample μ n (chamber (Equiv.refl _)) := by sorry
+theorem uniform (μ : Measure ℝ) [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0) {n : ℕ}
+    (σ : Equiv.Perm (Fin n)) :
+    (sample μ n (chamber σ)).toReal = 1 / (n.factorial : ℝ) := by sorry
+end Penney.IID
+end
+
+section
+namespace Penney.RankLaw
+open MeasureTheory Filter Set Penney.IID Penney.Finite Penney.FirstHit Penney.TimeLaw
+def ranks {n : ℕ} (σ : Equiv.Perm (Fin n)) : Word :=
+  List.ofFn fun i => (σ.symm i).val + 1
+theorem ranks_mem {n : ℕ} (σ : Equiv.Perm (Fin n)) : ranks σ ∈ orders n := by sorry
+theorem ranks_injective (n : ℕ) : Function.Injective (@ranks n) := by sorry
+theorem rank_image (n : ℕ) :
+    Finset.univ.image (@ranks n) = (orders n).toFinset := by sorry
+theorem selected (n : ℕ) (p : Word → Bool) :
+    Fintype.card {σ : Equiv.Perm (Fin n) // p (ranks σ) = true} = (orders n).countP p := by sorry
+noncomputable def order {n : ℕ} (x : Fin n → ℝ) : Word := ranks (Tuple.sort x)
+theorem sorted {n : ℕ} {x : Fin n → ℝ} (hx : Function.Injective x) :
+    x ∈ chamber (Tuple.sort x) := by sorry
+theorem actual_comparison {n : ℕ} {x : Fin n → ℝ} (hx : Function.Injective x)
+    (i j : Fin n) : (order x)[i.val]! < (order x)[j.val]! ↔ x i < x j := by sorry
+theorem probability (μ : Measure ℝ) [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0)
+    (n : ℕ) (p : Word → Bool) :
+    (sample μ n {x | p (order x) = true}).toReal = prob n p := by sorry
+theorem winner_mass (μ : Measure ℝ) [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0)
+    (k d : ℕ) (a b : Word) :
+    (sample μ (k+d) {x | order x ∈ winnerOrders k d a b}).toReal = mass k a b d := by sorry
+end Penney.RankLaw
+end
+
+section
+namespace Penney.Race
+open MeasureTheory Filter Set Penney.IID Penney.RankLaw Penney.Finite Penney.TimeLaw
+def segment (x : ℕ → ℝ) (n : ℕ) (j : Fin n) := x j.val
+noncomputable def pattern (x : ℕ → ℝ) (k i : ℕ) : Word :=
+  (List.finRange k).map fun j =>
+    (List.finRange k).countP (fun t => x (i+t.val) < x (i+j.val)) + 1
+def first (x : ℕ → ℝ) (k : ℕ) (a b : Word) (d : ℕ) : Prop :=
+  pattern x k d = b ∧ ∀ i < d, pattern x k i ≠ a ∧ pattern x k i ≠ b
+theorem raw_window {x : ℕ → ℝ} {n : ℕ} (hx : Function.Injective (segment x n))
+    {k i : ℕ} (hi : i+k ≤ n) :
+    window (order (segment x n)) k i = pattern x k i := by sorry
+theorem first_iff {x : ℕ → ℝ} {k d : ℕ} (hx : Function.Injective (segment x (k+d)))
+    (a b : Word) :
+    order (segment x (k+d)) ∈ winnerOrders k d a b ↔ first x k a b d := by sorry
+def winning (k d : ℕ) (a b : Word) : Set (Fin (k+d) → ℝ) :=
+  {x | Function.Injective x ∧ order x ∈ winnerOrders k d a b}
+theorem win_measurable (k d : ℕ) (a b : Word) : MeasurableSet (winning k d a b) := by sorry
+variable {Ω : Type*} [MeasurableSpace Ω]
+def iid (P : Measure Ω) (μ : Measure ℝ) (X : Ω → ℕ → ℝ) :=
+  ∀ n, MeasurePreserving (fun ω => segment (X ω) n) P (sample μ n)
+def at_offset (X : Ω → ℕ → ℝ) (k : ℕ) (a b : Word) (d : ℕ) : Set Ω :=
+  (fun ω => segment (X ω) (k+d)) ⁻¹' winning k d a b
+theorem distinct_times (X : Ω → ℕ → ℝ) (k : ℕ) (a b : Word) :
+    Pairwise (Function.onFun Disjoint (at_offset X k a b)) := by sorry
+theorem at_mass {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    (k : ℕ) (a b : Word) (d : ℕ) :
+    (P (at_offset X k a b d)).toReal = mass k a b d := by sorry
+theorem offset_ae {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    (k : ℕ) (a b : Word) (d : ℕ) :
+    at_offset X k a b d =ᵐ[P] {ω | first (X ω) k a b d} := by sorry
+theorem win_probability {P : Measure Ω} [IsProbabilityMeasure P]
+    {μ : Measure ℝ} [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0)
+    {X : Ω → ℕ → ℝ} (hi : iid P μ X) (k : ℕ) (a b : Word) :
+    (P {ω | ∃ d, first (X ω) k a b d}).toReal = Totals.total k a b := by sorry
+theorem process_injective {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X) :
+    ∀ᵐ ω ∂P, Function.Injective (X ω) := by sorry
+theorem process_mass {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    (k : ℕ) (a b : Word) (d : ℕ) :
+    (P {ω | first (X ω) k a b d}).toReal = mass k a b d := by sorry
+theorem incompatible {x : ℕ → ℝ} {a b : Word} (hne : a ≠ b) {k d e : ℕ}
+    (hd : first x k a b d) (he : first x k b a e) : False := by sorry
+theorem terminates {P : Measure Ω} [IsProbabilityMeasure P]
+    {μ : Measure ℝ} [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0)
+    {X : Ω → ℕ → ℝ} (hi : iid P μ X) {k : ℕ} (hk : 1 ≤ k)
+    {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    ∀ᵐ ω ∂P, (∃ d, first (X ω) k a b d) ∨ (∃ d, first (X ω) k b a d) := by sorry
+noncomputable def p (P : Measure Ω) (X : Ω → ℕ → ℝ) (k : ℕ) (a b : Word) : ℝ :=
+  (P {ω | ∃ d, first (X ω) k a b d}).toReal
+noncomputable def advantage (P : Measure Ω) (X : Ω → ℕ → ℝ)
+    (k : ℕ) (a b : Word) (d : ℕ) : ℝ :=
+  (P {ω | first (X ω) k a b d}).toReal - (P {ω | first (X ω) k b a d}).toReal
+theorem strict_iff {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    (k : ℕ) (a b : Word) (d : ℕ) :
+    0 < advantage P X k a b d ↔ wins k d b a < wins k d a b := by sorry
+theorem necessary {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    {k : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b)
+    (h : ∀ d, 0 < d → 0 < advantage P X k a b d) :
+    load k b a < load k a b ∧ exceptional a b = false := by sorry
+theorem tie_at_six {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    {a b : Word} (he : exceptional a b = true) : advantage P X 4 a b 2 = 0 := by sorry
+theorem first_rotation {P : Measure Ω} {μ : Measure ℝ} [IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    {k : ℕ} {a : Word} (ha : a ∈ orders k) (hk : 3 ≤ k) :
+    0 < advantage P X k a (rotate a) 1 := by sorry
+theorem compare_replies {P : Measure Ω} [IsProbabilityMeasure P]
+    {μ : Measure ℝ} [IsProbabilityMeasure μ] (hn : ∀ x, μ {x} = 0)
+    {X : Ω → ℕ → ℝ} (hi : iid P μ X)
+    {k : ℕ} {a b c : Word} (hk : 1 ≤ k) (ha : a ∈ orders k)
+    (hb : b ∈ orders k) (hc : c ∈ orders k) (hab : a ≠ b) (hac : a ≠ c) :
+    p P X k a c < p P X k a b ↔
+      0 < Totals.weight k a b * Totals.weight k c a -
+        Totals.weight k a c * Totals.weight k b a := by sorry
+end Penney.Race
 end
 
 section
