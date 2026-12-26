@@ -12,11 +12,15 @@ main theorems end to end. Some results postdate the initial Lean archive.
   one-based ranks and zero-based offsets.
 * Propagation proves the persistence of a positive total from nonnegative
   prefix weights using zero-based global ranks.
-* Survival derives prefix ratio bounds from a one-step survival estimate.
+* Blocks and TimeLaw prove independence for two standardized blocks of
+  uniform finite orders, the first-hit decomposition, and both survival
+  estimates, using Survival for the prefix ratio.
+* Totals sums the finite-order laws, proves that all winning masses
+  sum to one, and derives the normalized comparison between two races.
   Comparison and Opening prove inequalities on normalized weights and
   extremum selection under explicit hypotheses.
 
-Still missing are the full probability model, general overlap classifications,
+Still missing are the link from iid atomless samples to finite orders, general overlap classifications,
 all uniform error estimates, the small-length certificates as a whole and
 their integration into the main theorems. In particular the statements about
 an abstract ordered field do not by themselves instantiate a race.

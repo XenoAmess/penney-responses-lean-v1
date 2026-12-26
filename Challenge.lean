@@ -7,6 +7,7 @@ public import Std
 public import Mathlib.Data.Nat.Factorial.Basic
 public import Mathlib.Tactic.Positivity
 public import Mathlib.Tactic.Ring
+public import Mathlib.Topology.Algebra.InfiniteSum.Real
 
 @[expose] public section
 section
@@ -300,6 +301,167 @@ theorem prefix_ratios {k : ℕ} (hk : 5 ≤ k) (f : ℕ → K)
     (n : ℕ) :
     0 < f n ∧ ∀ i ≤ n, f i ≤ (1+4/(k.factorial : K))^(n-i)*f n := by sorry
 end Penney.Survival
+end
+
+section
+namespace Penney.Blocks
+open Penney.Finite Penney.FirstHit
+def expand (k : Nat) (r : Nat) := (orders k).map (fun w => prepend w r)
+theorem undo (r : Nat) (w : Word) :
+    (w.map (liftRank r)).map (fun x => if x < r then x else x-1) = w := by sorry
+theorem all_orders (k : Nat) :
+    (orders (k+1)).Perm ((List.range' 1 (k+1)).flatMap (expand k)) := by sorry
+theorem lift_preserves_order (r : Nat) (t : Word) : st (t.map (liftRank r)) = st t := by sorry
+def count (k d : Nat) (P Q : Word → Bool) : Nat :=
+  (orders (k+d)).countP (fun w => P (w.take d) && Q (st (w.drop d)))
+def extendTest (P : Word → Bool) (r : Nat) (t : Word) := P (prepend t r)
+theorem count_step (k d : Nat) (P Q : Word → Bool) :
+    count k (d+1) P Q =
+    ((List.range' 1 (k+d+1)).map (fun r => count k d (extendTest P r) Q)).sum := by sorry
+theorem mul_sum (l : List Nat) (f g : Nat → Nat) (a b : Nat)
+    (h : ∀ x, f x * a = g x * b) : (l.map f).sum*a = (l.map g).sum*b := by sorry
+theorem block_factor (k d : Nat) (P Q : Word → Bool) :
+    count k d P Q * (orders k).length =
+    count k d P (fun _ => true) * (orders k).countP Q := by sorry
+theorem st_reverse (w : Word) : st w.reverse = (st w).reverse := by sorry
+theorem reverse_orders (k : Nat) :
+    (orders k).Perm ((orders k).map List.reverse) := by sorry
+theorem suffix_uniform (k d : Nat) (Q : Word → Bool) :
+    (orders (k+d)).countP (fun w => Q (st (w.drop d))) * (orders k).length =
+    (orders (k+d)).length * (orders k).countP Q := by sorry
+theorem prefix_uniform (d k : Nat) (P : Word → Bool) :
+    (orders (k+d)).countP (fun w => P (st (w.take d))) * (orders d).length =
+    (orders (k+d)).length * (orders d).countP P := by sorry
+def joint (d k : Nat) (P Q : Word → Bool) : Nat :=
+  count k d (fun u => P (st u)) Q
+theorem independent (d k : Nat) (P Q : Word → Bool) :
+    joint d k P Q * (orders k).length * (orders d).length =
+      (orders (k+d)).length * (orders d).countP P * (orders k).countP Q := by sorry
+theorem const_sum (l : List Nat) (z : Nat) :
+    (l.map (fun _ => z)).sum = l.length * z := by sorry
+theorem size_step (k : Nat) : (orders (k+1)).length = (k+1)*(orders k).length := by sorry
+theorem st_of_map (w : Word) (f : Nat → Nat)
+    (hf : ∀ x ∈ w, ∀ y ∈ w, f x < f y ↔ x < y) :
+    st (w.map f) = st w := by sorry
+theorem window_st (w : Word) (k i : Nat) : window (st w) k i = window w k i := by sorry
+def hit (a b w : Word) := w == a || w == b
+def safe (k : Nat) (a b w : Word) : Bool :=
+  (List.range (w.length+1-k)).all fun i => !hit a b (window w k i)
+theorem safe_iff {k : Nat} {a b w : Word} :
+    safe k a b w = true ↔ ∀ i, i+k ≤ w.length → hit a b (window w k i) = false := by sorry
+theorem safe_prefix {k n : Nat} {a b w : Word} (h : n ≤ w.length) :
+    safe k a b (st (w.take n)) = true ↔
+      ∀ i, i+k ≤ n → hit a b (window w k i) = false := by sorry
+theorem cover (l : List Word) (P Q R : Word → Bool)
+    (h : ∀ x ∈ l, P x = true → Q x = true ∨ R x = true) :
+    l.countP P ≤ l.countP Q + l.countP R := by sorry
+theorem two_hits (k : Nat) (a b : Word) : (orders k).countP (hit a b) ≤ 2 := by sorry
+def previous (k j : Nat) (a b : Word) :=
+  (orders (j+1)).countP fun w => safe k a b (st (w.take j))
+theorem survival_cover (k j d : Nat) (hk : 1 ≤ k) (hd : k+d = j+1) (a b : Word) :
+    previous k j a b ≤ (orders (j+1)).countP (safe k a b) +
+      joint d k (safe k a b) (hit a b) := by sorry
+def prior (k d : Nat) (a b w : Word) :=
+  (List.range d).all fun i => window w k i != a && window w k i != b
+theorem prior_iff {k d : Nat} {a b w : Word} :
+    prior k d a b w = true ↔ ∀ i < d, hit a b (window w k i) = false := by sorry
+theorem split_count (l : List Word) (P : Word → Bool) (g : Word → Word)
+    {a b : Word} (hne : a ≠ b) :
+    l.countP P = l.countP (fun w => P w && !hit a b (g w)) +
+      l.countP (fun w => P w && g w == b) + l.countP (fun w => P w && g w == a) := by sorry
+theorem account (k j d : Nat) (hd : k+d = j+1) {a b : Word} (hne : a ≠ b) :
+    previous k j a b = (orders (k+d)).countP (safe k a b) + wins k d a b +
+      wins k d b a := by sorry
+theorem exact_two {k : Nat} {a b : Word}
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    (orders k).countP (hit a b) = 2 := by sorry
+theorem separated_count (l : List Word) (P Q R : Word → Bool)
+    (h : ∀ w ∈ l, P w = true → Q w = true ∧ R w = false) :
+    l.countP P + l.countP (fun w => Q w && R w) ≤ l.countP Q := by sorry
+theorem separated (k d : Nat) (a b : Word) :
+    (orders (k+d)).countP (safe k a b) + joint d k (safe k a b) (hit a b) ≤
+      (orders (k+d)).countP (fun w => safe k a b (st (w.take d))) := by sorry
+end Penney.Blocks
+end
+
+section
+namespace Penney.TimeLaw
+open Penney.Finite Penney.Blocks
+variable {K : Type*} [Field K] [LinearOrder K] [IsStrictOrderedRing K]
+theorem cardinality (n : ℕ) : (orders n).length = n.factorial := by sorry
+def prob (n : ℕ) (p : Word → Bool) : K :=
+  ((orders n).countP p : K) / (n.factorial : K)
+def f (k : ℕ) (a b : Word) (n : ℕ) : K := prob n (safe k a b)
+theorem fac (n : ℕ) : 0 < (n.factorial : K) := by sorry
+theorem cross {a b c d : K} (hb : 0 < b) (hd : 0 < d) :
+    a / b = c / d ↔ a * d = c * b := by sorry
+theorem normalized_previous (k j : ℕ) (a b : Word) :
+    (previous k j a b : K) / ((j+1).factorial : K) = f k a b j := by sorry
+theorem normalized_joint (d k : ℕ) (P Q : Word → Bool) :
+    (joint d k P Q : K) / ((k+d).factorial : K) = prob d P * prob k Q := by sorry
+theorem early (k n : ℕ) (a b : Word) (hn : n < k) : f (K := K) k a b n = 1 := by sorry
+theorem step (k : ℕ) (a b : Word) (hk : 1 ≤ k) (j : ℕ) :
+    f k a b j - (2/(k.factorial : K))*f k a b (j+1-k) ≤ f k a b (j+1) := by sorry
+theorem survival (k : ℕ) (a b : Word) (hk : 5 ≤ k) (n : ℕ) :
+    0 < f (K := K) k a b n ∧
+      ∀ i ≤ n, f k a b i ≤ (1+4/(k.factorial : K))^(n-i)*f k a b n := by sorry
+def mass (k : ℕ) (a b : Word) (d : ℕ) : K :=
+  (wins k d a b : K) / ((k+d).factorial : K)
+theorem first_loss (k d : ℕ) (hk : 1 ≤ k) {a b : Word} (hne : a ≠ b) :
+    f (K := K) k a b (k-1+d) - f k a b (k+d) =
+      mass k a b d + mass k b a d := by sorry
+theorem normalized_prefix (k d : ℕ) (P : Word → Bool) :
+    (((orders (k+d)).countP fun w => P (st (w.take d))) : K) /
+      ((k+d).factorial : K) = prob d P := by sorry
+theorem block_loss {k : ℕ} {a b : Word}
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) (d : ℕ) :
+    f k a b d * (2 / (k.factorial : K)) ≤ f k a b d - f k a b (k+d) := by sorry
+end Penney.TimeLaw
+end
+
+section
+namespace Penney.Totals
+open Penney.Finite Penney.TimeLaw
+noncomputable def total (k : ℕ) (a b : Word) : ℝ := ∑' d, mass k a b d
+noncomputable def duration (k : ℕ) (a b : Word) : ℝ := ∑' j, f k a b j
+noncomputable def weight (k : ℕ) (a b : Word) : ℝ := (k.factorial : ℝ) / duration k a b * total k a b
+theorem f_nonneg (k : ℕ) (a b : Word) (n : ℕ) : 0 ≤ f (K := ℝ) k a b n := by sorry
+theorem mass_nonneg (k : ℕ) (a b : Word) (n : ℕ) : 0 ≤ mass (K := ℝ) k a b n := by sorry
+theorem symmetric (k : ℕ) (a b : Word) : f (K := ℝ) k b a = f k a b := by sorry
+theorem finite_duration {k : ℕ} {a b : Word}
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    Summable (f (K := ℝ) k a b) := by sorry
+theorem delay {u : ℕ → ℝ} (hu : Summable u) (j : ℕ) :
+    Summable (fun d => u (j+d)) := by sorry
+theorem finite_mass {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    Summable (mass (K := ℝ) k a b) := by sorry
+theorem exhaustive {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    total k a b + total k b a = 1 := by sorry
+theorem total_pos {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    0 < total k a b := by sorry
+theorem duration_pos {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    0 < duration k a b := by sorry
+theorem weight_pos {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    0 < weight k a b := by sorry
+theorem normalized {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    total k a b = weight k a b / (weight k b a + weight k a b) := by sorry
+theorem compare_games {k : ℕ} {a b c d : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hab : a ≠ b)
+    (hc : c ∈ orders k) (hd : d ∈ orders k) (hcd : c ≠ d) :
+    total k c d < total k a b ↔
+      0 < weight k a b * weight k d c - weight k c d * weight k b a := by sorry
+theorem load_to_total {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b)
+    (hload : load k b a < load k a b)
+    (hlate : ∀ d, 2 ≤ d → wins k d b a ≤ wins k d a b) :
+    1 / 2 < total k a b := by sorry
+end Penney.Totals
 end
 
 section

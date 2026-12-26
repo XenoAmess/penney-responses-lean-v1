@@ -7,6 +7,7 @@ public import Std
 public import Mathlib.Data.Nat.Factorial.Basic
 public import Mathlib.Tactic.Positivity
 public import Mathlib.Tactic.Ring
+public import Mathlib.Topology.Algebra.InfiniteSum.Real
 
 @[expose] public section
 section
@@ -721,10 +722,10 @@ theorem extension (a b : Word) {n : Nat} {s : Word} (hg : Good n s) :
   simp [below] at hz hu hv
   by_cases h : x < y
   · have m : below (x+1) xs ≤ below (y+1) xs := below_mono xs (by omega)
-    simp [show ¬y < x + 1 by omega, show x < y + 1 by omega] at hu hv
+    simp [show ¬y ≤ x by omega, show x ≤ y by omega] at hu hv
     cases hz <;> cases hu <;> cases hv <;> omega
   · have m : below (y+1) xs ≤ below (x+1) xs := below_mono xs (by omega)
-    simp [show ¬x < y + 1 by omega, show y < x + 1 by omega] at hu hv
+    simp [show ¬x ≤ y by omega, show y ≤ x by omega] at hu hv
     cases hz <;> cases hu <;> cases hv <;> omega
 
 /-- Number of legal paths of length t from one prefix at time n. -/
@@ -913,6 +914,627 @@ theorem prefix_ratios {k : ℕ} (hk : 5 ≤ k) (f : ℕ → K)
       exact le_trans (hall i (by omega)) (mul_le_mul_of_nonneg_left hprev (pow_nonneg hr0.le _))
 
 end Penney.Survival
+end
+
+section
+
+/-! Exact independence for consecutive disjoint blocks in uniform random orders. -/
+namespace Penney.Blocks
+open Penney.Finite Penney.FirstHit
+
+def expand (k : Nat) (r : Nat) := (orders k).map (fun w => prepend w r)
+
+theorem undo (r : Nat) (w : Word) :
+    (w.map (liftRank r)).map (fun x => if x < r then x else x-1) = w := by
+  rw [List.map_map]
+  conv => rhs; rw [← List.map_id w]
+  apply List.map_congr_left
+  intro z _
+  simp only [Function.comp_apply, liftRank, id_eq]
+  repeat' first | split | omega
+
+theorem all_orders (k : Nat) :
+    (orders (k+1)).Perm ((List.range' 1 (k+1)).flatMap (expand k)) := by
+  have hn : ((List.range' 1 (k+1)).flatMap (expand k)).Nodup := by
+    apply List.pairwise_flatMap.mpr
+    constructor
+    · intro r _
+      apply List.pairwise_map.mpr
+      apply List.Pairwise.imp _ (nodup_orders k)
+      intro x y h he
+      apply h
+      have e := List.cons.inj he
+      rw [← undo r x, e.2, undo]
+    · apply List.Pairwise.imp _ (List.nodup_range' 1)
+      intro i j hij u hu v hv he
+      obtain ⟨x,_,rfl⟩ := List.mem_map.mp hu
+      obtain ⟨y,_,rfl⟩ := List.mem_map.mp hv
+      exact hij (List.cons.inj he).1
+  apply (List.perm_ext_iff_of_nodup (nodup_orders _) hn).mpr
+  intro w
+  simp only [mem_orders, List.mem_flatMap, expand, List.mem_map]
+  constructor
+  · intro hp
+    have hl := hp.length_eq
+    cases w with
+    | nil => simp at hl
+    | cons r t =>
+      have hr : r ∈ List.range' 1 (k+1) := hp.mem_iff.mp (by simp)
+      have hh := prepend_perm (List.Perm.refl (List.range' 1 k)) hr
+      have ht : t.Perm ((List.range' 1 k).map (liftRank r)) :=
+        (hp.trans hh.symm).cons_inv
+      have h := ht.map (fun x => if x < r then x else x-1)
+      rw [undo] at h
+      refine ⟨r, hr, _, h, ?_⟩
+      rw [prepend, List.map_map]
+      congr 1
+      conv => rhs; rw [← List.map_id t]
+      apply List.map_congr_left
+      intro z hz
+      obtain ⟨v,_,rfl⟩ := List.mem_map.mp (ht.mem_iff.mp hz)
+      simp only [Function.comp_apply, liftRank, id_eq]
+      repeat' first | split | omega
+  · rintro ⟨r,hr,t,ht,rfl⟩
+    exact prepend_perm ht hr
+
+theorem lift_preserves_order (r : Nat) (t : Word) : st (t.map (liftRank r)) = st t := by
+  simp only [st, List.map_map]
+  apply List.map_congr_left
+  intro z _
+  simp only [Function.comp_apply, List.countP_map]
+  congr 1
+  apply List.countP_congr
+  intro u _
+  simp [lift_lt]
+
+def count (k d : Nat) (P Q : Word → Bool) : Nat :=
+  (orders (k+d)).countP (fun w => P (w.take d) && Q (st (w.drop d)))
+
+def extendTest (P : Word → Bool) (r : Nat) (t : Word) := P (prepend t r)
+
+theorem count_step (k d : Nat) (P Q : Word → Bool) :
+    count k (d+1) P Q =
+    ((List.range' 1 (k+d+1)).map (fun r => count k d (extendTest P r) Q)).sum := by
+  unfold count
+  rw [← Nat.add_assoc, (all_orders (k+d)).countP_eq, List.countP_flatMap]
+  congr 1
+  apply List.map_congr_left
+  intro r _
+  simp only [Function.comp_apply, expand, List.countP_map]
+  apply List.countP_congr
+  intro t _
+  simp only [Function.comp_apply, prepend, List.take_succ_cons, List.drop_succ_cons,
+    ← List.map_drop, ← List.map_take, lift_preserves_order, extendTest]
+
+theorem mul_sum (l : List Nat) (f g : Nat → Nat) (a b : Nat)
+    (h : ∀ x, f x * a = g x * b) : (l.map f).sum*a = (l.map g).sum*b := by
+  induction l with
+  | nil => simp
+  | cons i l ih => simp only [List.map_cons, List.sum_cons, Nat.add_mul, h, ih]
+
+/-- The event on the left can see the actual global ranks of its entries.
+Even with that information, the suffix order is uniform. -/
+theorem block_factor (k d : Nat) (P Q : Word → Bool) :
+    count k d P Q * (orders k).length =
+    count k d P (fun _ => true) * (orders k).countP Q := by
+  induction d generalizing P with
+  | zero =>
+    by_cases hp : P [] = true
+    · have h : count k 0 P Q = (orders k).countP Q := by
+        unfold count
+        apply List.countP_congr
+        intro x hx
+        simp [hp, st_order (mem_orders.mp hx)]
+      rw [h, Nat.mul_comm]
+      have h' : count k 0 P (fun _ => true) = (orders k).length := by
+        apply List.countP_eq_length.mpr
+        simp [hp]
+      rw [h']
+    · simp [count, hp]
+  | succ d ih =>
+    rw [count_step, count_step]
+    exact mul_sum _ _ _ _ _ (fun x => ih (extendTest P x))
+
+theorem st_reverse (w : Word) : st w.reverse = (st w).reverse := by
+  simp only [st, List.map_reverse]
+  congr 1
+  apply List.map_congr_left
+  intro x _
+  rw [(List.reverse_perm w).countP_eq]
+
+theorem reverse_orders (k : Nat) :
+    (orders k).Perm ((orders k).map List.reverse) := by
+  have hn : ((orders k).map List.reverse).Nodup := by
+    apply List.pairwise_map.mpr
+    apply List.Pairwise.imp _ (nodup_orders k)
+    intro x y h e
+    exact h (List.reverse_inj.mp e)
+  apply (List.perm_ext_iff_of_nodup (nodup_orders k) hn).mpr
+  intro w
+  simp only [List.mem_map, mem_orders]
+  constructor
+  · intro h
+    exact ⟨w.reverse, (List.reverse_perm w).trans h, List.reverse_reverse _⟩
+  · rintro ⟨v,h,rfl⟩
+    exact (List.reverse_perm v).trans h
+
+theorem suffix_uniform (k d : Nat) (Q : Word → Bool) :
+    (orders (k+d)).countP (fun w => Q (st (w.drop d))) * (orders k).length =
+    (orders (k+d)).length * (orders k).countP Q := by
+  simpa [count] using block_factor k d (fun _ => true) Q
+
+theorem prefix_uniform (d k : Nat) (P : Word → Bool) :
+    (orders (k+d)).countP (fun w => P (st (w.take d))) * (orders d).length =
+    (orders (k+d)).length * (orders d).countP P := by
+  have h := suffix_uniform d k (fun w => P w.reverse)
+  rw [Nat.add_comm d k] at h
+  have h₁ : (orders (k+d)).countP (fun w => P (st (w.take d))) =
+      (orders (k+d)).countP (fun w => P (st (w.drop k)).reverse) := by
+    rw [(reverse_orders (k+d)).countP_eq (fun w => P (st (w.take d))), List.countP_map]
+    apply List.countP_congr
+    intro t ht
+    have hl : t.length = k+d := by simpa using (mem_orders.mp ht).length_eq
+    simp [List.take_reverse, hl, st_reverse]
+  have h₂ : (orders d).countP P = (orders d).countP (fun w => P w.reverse) := by
+    rw [(reverse_orders d).countP_eq P, List.countP_map]
+    rfl
+  rw [h₁, h₂]
+  exact h
+
+def joint (d k : Nat) (P Q : Word → Bool) : Nat :=
+  count k d (fun u => P (st u)) Q
+
+/-- Independence in a uniform order, with denominators cleared. P and Q
+are arbitrary predicates on the two standardized suborders. -/
+theorem independent (d k : Nat) (P Q : Word → Bool) :
+    joint d k P Q * (orders k).length * (orders d).length =
+      (orders (k+d)).length * (orders d).countP P * (orders k).countP Q := by
+  rw [joint, block_factor, Nat.mul_right_comm, ← prefix_uniform d k P]
+  simp [count]
+
+theorem const_sum (l : List Nat) (z : Nat) :
+    (l.map (fun _ => z)).sum = l.length * z := by
+  induction l with
+  | nil => simp
+  | cons i l ih => simp [ih,Nat.succ_mul,Nat.add_comm]
+
+theorem size_step (k : Nat) : (orders (k+1)).length = (k+1)*(orders k).length := by
+  rw [(all_orders k).length_eq, List.length_flatMap]
+  simp only [expand, List.length_map, const_sum, List.length_range']
+
+theorem st_of_map (w : Word) (f : Nat → Nat)
+    (hf : ∀ x ∈ w, ∀ y ∈ w, f x < f y ↔ x < y) :
+    st (w.map f) = st w := by
+  simp only [st, List.map_map]
+  apply List.map_congr_left
+  intro z hz
+  simp only [Function.comp_apply, List.countP_map]
+  congr 1
+  apply List.countP_congr
+  intro t ht
+  simp [hf t ht z hz]
+
+theorem window_st (w : Word) (k i : Nat) : window (st w) k i = window w k i := by
+  let f := fun x => w.countP (fun y => y < x) + 1
+  change st (((w.map f).drop i).take k) = st _
+  rw [← List.map_drop, ← List.map_take]
+  apply st_of_map
+  intro x hx y hy
+  have h₁ := List.mem_of_mem_drop (List.mem_of_mem_take hx)
+  have h₂ := List.mem_of_mem_drop (List.mem_of_mem_take hy)
+  obtain ⟨u, hu, rfl⟩ := List.getElem_of_mem h₁
+  obtain ⟨v, hv, rfl⟩ := List.getElem_of_mem h₂
+  simpa only [st, List.getElem_map, f] using st_lt_iff w hu hv
+
+def hit (a b w : Word) := w == a || w == b
+def safe (k : Nat) (a b w : Word) : Bool :=
+  (List.range (w.length+1-k)).all fun i => !hit a b (window w k i)
+
+theorem safe_iff {k : Nat} {a b w : Word} :
+    safe k a b w = true ↔ ∀ i, i+k ≤ w.length → hit a b (window w k i) = false := by
+  simp only [safe, List.all_eq_true, List.mem_range, Bool.not_eq_true']
+  exact ⟨fun h i hi => h i (by omega), fun h i hi => h i (by omega)⟩
+
+theorem safe_prefix {k n : Nat} {a b w : Word} (h : n ≤ w.length) :
+    safe k a b (st (w.take n)) = true ↔
+      ∀ i, i+k ≤ n → hit a b (window w k i) = false := by
+  rw [safe_iff, show (st (w.take n)).length = n by simp [st,Nat.min_eq_left h]]
+  have hw : ∀ i, i+k ≤ n → window (st (w.take n)) k i = window w k i := by
+    intro i hi
+    rw [window_st, window, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+    rfl
+  exact ⟨fun hp i hi => by rw [← hw i hi]; exact hp i hi,
+         fun hp i hi => by rw [hw i hi]; exact hp i hi⟩
+
+theorem cover (l : List Word) (P Q R : Word → Bool)
+    (h : ∀ x ∈ l, P x = true → Q x = true ∨ R x = true) :
+    l.countP P ≤ l.countP Q + l.countP R := by
+  induction l with
+  | nil => simp
+  | cons x l ih =>
+    have hb := ih fun y hy => h y (List.mem_cons_of_mem _ hy)
+    have hx := h x (by simp)
+    simp only [List.countP_cons]
+    split
+    · rename_i hp
+      rcases hx hp with hq | hr
+      · rw [ite_eq_left hq]; omega
+      · rw [ite_eq_left hr]; omega
+    · omega
+
+theorem two_hits (k : Nat) (a b : Word) : (orders k).countP (hit a b) ≤ 2 := by
+  have h := cover (orders k) (hit a b) (fun w => w == a) (fun w => w == b)
+    (by simp [hit])
+  rw [← List.count_eq_countP, ← List.count_eq_countP,
+      (nodup_orders _).count, (nodup_orders _).count] at h
+  split at h <;> split at h <;> omega
+
+def previous (k j : Nat) (a b : Word) :=
+  (orders (j+1)).countP fun w => safe k a b (st (w.take j))
+
+theorem survival_cover (k j d : Nat) (hk : 1 ≤ k) (hd : k+d = j+1) (a b : Word) :
+    previous k j a b ≤ (orders (j+1)).countP (safe k a b) +
+      joint d k (safe k a b) (hit a b) := by
+  unfold previous joint count
+  rw [hd]
+  apply cover
+  intro w hw h
+  have hl : w.length = j+1 := by simpa using (mem_orders.mp hw).length_eq
+  have hp := (safe_prefix (by omega : j ≤ w.length)).mp h
+  by_cases hh : hit a b (window w k d) = false
+  · left
+    apply safe_iff.mpr
+    intro i hi
+    by_cases h' : i = d
+    · rw [h']; exact hh
+    · exact hp i (by omega)
+  · right
+    apply Bool.and_eq_true _ _ |>.mpr
+    constructor
+    · apply (safe_prefix (by omega : d ≤ w.length)).mpr
+      exact fun i hi => hp i (by omega)
+    · have he : window w k d = st (w.drop d) := by
+        rw [window, List.take_of_length_le (by rw [List.length_drop]; omega)]
+      rw [← he]; simpa using hh
+
+def prior (k d : Nat) (a b w : Word) :=
+  (List.range d).all fun i => window w k i != a && window w k i != b
+
+theorem prior_iff {k d : Nat} {a b w : Word} :
+    prior k d a b w = true ↔ ∀ i < d, hit a b (window w k i) = false := by
+  simp [prior,hit,List.all_eq_true]
+
+theorem split_count (l : List Word) (P : Word → Bool) (g : Word → Word)
+    {a b : Word} (hne : a ≠ b) :
+    l.countP P = l.countP (fun w => P w && !hit a b (g w)) +
+      l.countP (fun w => P w && g w == b) + l.countP (fun w => P w && g w == a) := by
+  induction l with
+  | nil => simp
+  | cons w l ih =>
+    simp only [List.countP_cons]
+    simp [hit] at ih
+    by_cases h : g w = a
+    · cases hw : P w <;> simp [h,hit,hne] <;> omega
+    · by_cases h' : g w = b <;> cases hw : P w <;>
+        simp [h,h',hit,hne.symm] <;> omega
+
+theorem account (k j d : Nat) (hd : k+d = j+1) {a b : Word} (hne : a ≠ b) :
+    previous k j a b = (orders (k+d)).countP (safe k a b) + wins k d a b +
+      wins k d b a := by
+  have hprev : previous k j a b = (orders (k+d)).countP (prior k d a b) := by
+    unfold previous
+    rw [← hd]
+    apply List.countP_congr
+    intro w hw
+    have hl : w.length = k+d := by simpa using (mem_orders.mp hw).length_eq
+    rw [safe_prefix (by omega : j ≤ w.length), prior_iff]
+    exact ⟨fun h i hi => h i (by omega),fun h i hi => h i (by omega)⟩
+  rw [hprev, split_count _ _ (fun w => window w k d) hne, wins, wins,
+    ending, ending, List.countP_filter, List.countP_filter]
+  congr 1
+  · congr 1
+    apply List.countP_congr
+    intro w hw
+    have hl : w.length = k+d := by simpa using (mem_orders.mp hw).length_eq
+    rw [Bool.and_eq_true, Bool.not_eq_true', prior_iff, safe_iff]
+    constructor
+    · rintro ⟨hp,he⟩ i hi
+      by_cases ht : i = d
+      · rw [ht]; exact he
+      exact hp i (by omega)
+    · intro h
+      exact ⟨fun i hi => h i (by omega),h d (by omega)⟩
+  · apply List.countP_congr
+    intro w _
+    simp [prior, List.all_eq_true, and_comm]
+
+theorem exact_two {k : Nat} {a b : Word}
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    (orders k).countP (hit a b) = 2 := by
+  have h : ∀ l : List Word, l.countP (hit a b) =
+      l.countP (fun w => w == a) + l.countP (fun w => w == b) := by
+    intro l
+    induction l with
+    | nil => simp
+    | cons w l ih =>
+      simp only [List.countP_cons]
+      by_cases h : w = a
+      · simp [hit,h,hne]; omega
+      · by_cases h' : w = b <;> simp [hit,h,h',hne.symm] <;> omega
+  rw [h, ← List.count_eq_countP, ← List.count_eq_countP, (nodup_orders _).count,
+    (nodup_orders _).count, ite_eq_left ha, ite_eq_left hb]
+
+theorem separated_count (l : List Word) (P Q R : Word → Bool)
+    (h : ∀ w ∈ l, P w = true → Q w = true ∧ R w = false) :
+    l.countP P + l.countP (fun w => Q w && R w) ≤ l.countP Q := by
+  induction l with
+  | nil => simp
+  | cons w l ih =>
+    have hc := ih fun y hy => h y (List.mem_cons_of_mem _ hy)
+    have hw := h w (by simp)
+    simp only [List.countP_cons]
+    cases hp : P w <;> cases hq : Q w <;> cases hr : R w <;>
+      simp [hp,hq,hr] at hw ⊢ <;> omega
+
+theorem separated (k d : Nat) (a b : Word) :
+    (orders (k+d)).countP (safe k a b) + joint d k (safe k a b) (hit a b) ≤
+      (orders (k+d)).countP (fun w => safe k a b (st (w.take d))) := by
+  apply separated_count
+  intro w hw h
+  have hl : w.length = k+d := by simpa using (mem_orders.mp hw).length_eq
+  have hs := safe_iff.mp h
+  constructor
+  · apply (safe_prefix (by omega : d ≤ w.length)).mpr
+    exact fun i hi => hs i (by omega)
+  · have he := hs d (by omega)
+    rw [window, List.take_of_length_le (by rw [List.length_drop]; omega)] at he
+    exact he
+
+end Penney.Blocks
+end
+
+section
+
+/-! Finite order probabilities and the survival estimates, with no independence hypothesis. -/
+namespace Penney.TimeLaw
+open Penney.Finite Penney.Blocks
+variable {K : Type*} [Field K] [LinearOrder K] [IsStrictOrderedRing K]
+
+theorem cardinality (n : ℕ) : (orders n).length = n.factorial := by
+  induction n with
+  | zero => rfl
+  | succ n ih => rw [size_step, ih, Nat.factorial_succ]
+
+def prob (n : ℕ) (p : Word → Bool) : K :=
+  ((orders n).countP p : K) / (n.factorial : K)
+
+def f (k : ℕ) (a b : Word) (n : ℕ) : K := prob n (safe k a b)
+
+theorem fac (n : ℕ) : 0 < (n.factorial : K) := Nat.cast_pos.mpr (Nat.factorial_pos n)
+
+theorem cross {a b c d : K} (hb : 0 < b) (hd : 0 < d) :
+    a / b = c / d ↔ a * d = c * b := by
+  rw [le_antisymm_iff, div_le_div_iff₀ hb hd, div_le_div_iff₀ hd hb, le_antisymm_iff]
+
+theorem normalized_previous (k j : ℕ) (a b : Word) :
+    (previous k j a b : K) / ((j+1).factorial : K) = f k a b j := by
+  have hh := prefix_uniform j 1 (safe k a b)
+  rw [Nat.add_comm 1 j, cardinality, cardinality] at hh
+  rw [f, prob, cross (fac _) (fac _), mul_comm _ ((j+1).factorial : K)]
+  unfold previous
+  exact_mod_cast hh
+
+theorem normalized_joint (d k : ℕ) (P Q : Word → Bool) :
+    (joint d k P Q : K) / ((k+d).factorial : K) = prob d P * prob k Q := by
+  have hh := independent d k P Q
+  simp only [cardinality] at hh
+  rw [prob, prob, div_mul_div_comm, cross (fac _) (mul_pos (fac _) (fac _))]
+  rw [mul_comm (d.factorial : K), ← mul_assoc, mul_comm _ ((k+d).factorial : K),
+      ← mul_assoc]
+  exact_mod_cast hh
+
+theorem early (k n : ℕ) (a b : Word) (hn : n < k) : f (K := K) k a b n = 1 := by
+  have h : (orders n).countP (safe k a b) = (orders n).length := by
+    apply List.countP_eq_length.mpr
+    intro w hw
+    have hl : w.length = n := by simpa using (mem_orders.mp hw).length_eq
+    exact safe_iff.mpr (fun i hi => by omega)
+  rw [f, prob, h, cardinality, div_self (fac n).ne']
+
+theorem step (k : ℕ) (a b : Word) (hk : 1 ≤ k) (j : ℕ) :
+    f k a b j - (2/(k.factorial : K))*f k a b (j+1-k) ≤ f k a b (j+1) := by
+  have hf : 0 ≤ f (K := K) k a b (j+1-k) :=
+    div_nonneg (Nat.cast_nonneg _) (fac _).le
+  by_cases h : j+1 < k
+  · rw [early k j a b (by omega), early k (j+1) a b h]
+    exact sub_le_self _ (mul_nonneg (div_nonneg (by norm_num) (fac _).le) hf)
+  let d := j+1-k
+  have hd : k+d = j+1 := by omega
+  have hv : (previous k j a b : K) ≤ ((orders (j+1)).countP (safe k a b) : K) +
+      (joint d k (safe k a b) (hit a b) : K) := by
+    exact_mod_cast survival_cover k j d hk hd a b
+  have hc := div_le_div_of_nonneg_right hv (fac (K := K) (j+1)).le
+  have hj := normalized_joint (K := K) d k (safe k a b) (hit a b)
+  rw [hd] at hj
+  rw [normalized_previous, add_div, hj] at hc
+  have ht : prob (K := K) k (hit a b) ≤ 2/(k.factorial : K) :=
+    div_le_div_of_nonneg_right (by exact_mod_cast two_hits k a b) (fac _).le
+  rw [sub_le_iff_le_add, mul_comm]
+  exact le_trans hc (add_le_add_right (mul_le_mul_of_nonneg_left ht hf) _)
+
+theorem survival (k : ℕ) (a b : Word) (hk : 5 ≤ k) (n : ℕ) :
+    0 < f (K := K) k a b n ∧
+      ∀ i ≤ n, f k a b i ≤ (1+4/(k.factorial : K))^(n-i)*f k a b n :=
+  Penney.Survival.prefix_ratios hk (f k a b) (early k 0 a b (by omega))
+    (step k a b (by omega)) n
+
+def mass (k : ℕ) (a b : Word) (d : ℕ) : K :=
+  (wins k d a b : K) / ((k+d).factorial : K)
+
+theorem first_loss (k d : ℕ) (hk : 1 ≤ k) {a b : Word} (hne : a ≠ b) :
+    f (K := K) k a b (k-1+d) - f k a b (k+d) =
+      mass k a b d + mass k b a d := by
+  have he : k+d = k-1+d+1 := by omega
+  rw [← normalized_previous, account k _ d he hne]
+  conv => lhs; lhs; rhs; rw [← he]
+  rw [Nat.cast_add, Nat.cast_add, add_div, add_div, f, prob, mass, mass]
+  ring
+
+theorem normalized_prefix (k d : ℕ) (P : Word → Bool) :
+    (((orders (k+d)).countP fun w => P (st (w.take d))) : K) /
+      ((k+d).factorial : K) = prob d P := by
+  have hh := prefix_uniform d k P
+  simp only [cardinality] at hh
+  rw [prob, cross (fac _) (fac _), mul_comm _ ((k+d).factorial : K)]
+  exact_mod_cast hh
+
+theorem block_loss {k : ℕ} {a b : Word}
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) (d : ℕ) :
+    f k a b d * (2 / (k.factorial : K)) ≤ f k a b d - f k a b (k+d) := by
+  have h : ((orders (k+d)).countP (safe k a b) : K) +
+      (joint d k (safe k a b) (hit a b) : K) ≤
+      ((orders (k+d)).countP (fun w => safe k a b (st (w.take d))) : K) := by
+    exact_mod_cast separated k d a b
+  have hc := div_le_div_of_nonneg_right h (fac (K := K) (k+d)).le
+  have ht : prob (K := K) k (hit a b) = 2/(k.factorial : K) := by
+    rw [prob,exact_two ha hb hne,Nat.cast_ofNat]
+  rw [add_div, normalized_joint, normalized_prefix, ht] at hc
+  rw [le_sub_iff_add_le, add_comm]
+  exact hc
+
+end Penney.TimeLaw
+end
+
+section
+
+/-! Infinite race totals obtained from finite standardized orders. -/
+namespace Penney.Totals
+open Penney.Finite Penney.TimeLaw
+
+noncomputable def total (k : ℕ) (a b : Word) : ℝ := ∑' d, mass k a b d
+noncomputable def duration (k : ℕ) (a b : Word) : ℝ := ∑' j, f k a b j
+noncomputable def weight (k : ℕ) (a b : Word) : ℝ := (k.factorial : ℝ) / duration k a b * total k a b
+
+theorem f_nonneg (k : ℕ) (a b : Word) (n : ℕ) : 0 ≤ f (K := ℝ) k a b n :=
+  div_nonneg (Nat.cast_nonneg _) (fac _).le
+
+theorem mass_nonneg (k : ℕ) (a b : Word) (n : ℕ) : 0 ≤ mass (K := ℝ) k a b n :=
+  div_nonneg (Nat.cast_nonneg _) (fac _).le
+
+theorem symmetric (k : ℕ) (a b : Word) : f (K := ℝ) k b a = f k a b := by
+  funext n
+  unfold f prob
+  congr 2
+  apply List.countP_congr
+  intro w _
+  simp [Blocks.safe_iff, Blocks.hit, and_comm]
+
+theorem finite_duration {k : ℕ} {a b : Word}
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    Summable (f (K := ℝ) k a b) := by
+  let u := f (K := ℝ) k a b
+  let t := 2 / (k.factorial : ℝ)
+  have ht : 0 < t := div_pos (by norm_num) (fac _)
+  apply summable_of_sum_range_le (f_nonneg k a b) (c := (∑ i ∈ Finset.range k, u i) / t)
+  intro n
+  rw [le_div_iff₀ ht, Finset.sum_mul]
+  refine le_trans (Finset.sum_le_sum (fun i _ => block_loss ha hb hne i)) ?_
+  rw [Finset.sum_sub_distrib]
+  have he := Finset.sum_range_add u k n
+  rw [Nat.add_comm k n, Finset.sum_range_add] at he
+  have hp : 0 ≤ ∑ i ∈ Finset.range k, u (n+i) :=
+    Finset.sum_nonneg fun i _ => f_nonneg k a b _
+  change (∑ i ∈ Finset.range n, u i) - (∑ i ∈ Finset.range n, u (k+i)) ≤ _
+  linarith
+
+theorem delay {u : ℕ → ℝ} (hu : Summable u) (j : ℕ) :
+    Summable (fun d => u (j+d)) := by
+  simpa only [Nat.add_comm j] using (summable_nat_add_iff j).mpr hu
+
+theorem finite_mass {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    Summable (mass (K := ℝ) k a b) := by
+  apply Summable.of_nonneg_of_le (mass_nonneg k a b) _ (delay (finite_duration ha hb hne) (k-1))
+  intro d
+  have h := first_loss (K := ℝ) k d hk hne
+  have h₁ := f_nonneg k a b (k+d)
+  have h₂ := mass_nonneg k b a d
+  linarith
+
+theorem exhaustive {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    total k a b + total k b a = 1 := by
+  let g := fun d => f (K := ℝ) k a b (k-1+d)
+  have hg : Summable g := delay (finite_duration ha hb hne) _
+  have hgs := (summable_nat_add_iff 1).mpr hg
+  have he : ∀ i, mass (K := ℝ) k a b i + mass k b a i = g i - g (i+1) := by
+    intro i
+    unfold g
+    rw [← first_loss k i hk hne, show k-1+(i+1) = k+i by omega]
+  have h0 : g 0 = 1 := early k _ a b (by omega)
+  rw [total, total, ← (finite_mass hk ha hb hne).tsum_add (finite_mass hk hb ha hne.symm),
+      tsum_congr he, hg.tsum_sub hgs]
+  linarith [hg.tsum_eq_zero_add]
+
+theorem total_pos {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    0 < total k a b := by
+  apply (finite_mass hk ha hb hne).tsum_pos (mass_nonneg k a b) 0
+  rw [mass, FirstHit.initial_mass (mem_orders.mp hb)]
+  exact div_pos (by simp) (fac _)
+
+theorem duration_pos {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    0 < duration k a b := by
+  apply (finite_duration ha hb hne).tsum_pos (f_nonneg k a b) 0
+  rw [early k 0 a b hk]
+  exact zero_lt_one
+
+theorem weight_pos {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    0 < weight k a b :=
+  mul_pos (div_pos (fac _) (duration_pos hk ha hb hne)) (total_pos hk ha hb hne)
+
+theorem normalized {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    total k a b = weight k a b / (weight k b a + weight k a b) := by
+  have hd : duration k b a = duration k a b := by rw [duration,duration,symmetric k a b]
+  have hp := div_pos (fac k) (duration_pos hk ha hb hne)
+  rw [weight, weight, hd, ← mul_add, exhaustive hk hb ha hne.symm, mul_one,
+    mul_div_cancel_left₀ _ hp.ne']
+
+theorem compare_games {k : ℕ} {a b c d : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hab : a ≠ b)
+    (hc : c ∈ orders k) (hd : d ∈ orders k) (hcd : c ≠ d) :
+    total k c d < total k a b ↔
+      0 < weight k a b * weight k d c - weight k c d * weight k b a := by
+  rw [normalized hk ha hb hab, normalized hk hc hd hcd]
+  exact ratio_iff (add_pos (weight_pos hk hb ha hab.symm) (weight_pos hk ha hb hab))
+    (add_pos (weight_pos hk hd hc hcd.symm) (weight_pos hk hc hd hcd))
+
+theorem load_to_total {k : ℕ} {a b : Word} (hk : 1 ≤ k)
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b)
+    (hload : load k b a < load k a b)
+    (hlate : ∀ d, 2 ≤ d → wins k d b a ≤ wins k d a b) :
+    1 / 2 < total k a b := by
+  have ho : wins k 1 b a < wins k 1 a b := by
+    have := FirstHit.one_step_all (mem_orders.mp ha) (mem_orders.mp hb) hne
+    omega
+  have h : ∀ d, mass (K := ℝ) k b a d ≤ mass k a b d := by
+    intro d
+    apply div_le_div_of_nonneg_right _ (fac _).le
+    apply Nat.cast_le.mpr
+    match d with
+    | 0 => rw [FirstHit.initial_mass (mem_orders.mp ha), FirstHit.initial_mass (mem_orders.mp hb)]
+    | 1 => exact ho.le
+    | d+2 => exact hlate _ (by omega)
+  have hs : mass (K := ℝ) k b a 1 < mass k a b 1 :=
+    div_lt_div_of_pos_right (Nat.cast_lt.mpr ho) (fac _)
+  have ht : total k b a < total k a b :=
+    (finite_mass hk hb ha hne.symm).tsum_lt_tsum h hs (finite_mass hk ha hb hne)
+  linarith [exhaustive hk ha hb hne]
+
+end Penney.Totals
 end
 
 section
