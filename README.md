@@ -27,6 +27,10 @@ main theorems end to end. Some results postdate the initial Lean archive.
   Encoding the exclusive ranks as subsets proves the central binomial and
   half bounds. Short.lemma_five proves the three conclusions of Lemma 5
   without using the exact product over the gaps.
+* Loss and Point prove the pointwise inequality by disjoint counting
+  and a union bound. Tail sums the uniform geometric error. LargeTime
+  proves the fixed-time criterion, strict rotation advantage and overall
+  sign assertion of Theorem 3 for every k at least eight on the iid process.
 * Blocks and TimeLaw prove independence for two standardized blocks of
   uniform finite orders, the first-hit decomposition, and both survival
   estimates, using Survival for the prefix ratio.
@@ -41,7 +45,7 @@ main theorems end to end. Some results postdate the initial Lean archive.
   extremum selection under explicit hypotheses.
 
 Still missing are the exact gap product, the classification in Lemma 4,
-all uniform error estimates, the small-length certificates as a whole and
+the truncation error estimates, the small-length certificates as a whole and
 their integration into the main theorems. In particular the statements about
 an abstract ordered field do not by themselves instantiate a race.
 

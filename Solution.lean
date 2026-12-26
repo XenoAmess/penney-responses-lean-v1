@@ -15,6 +15,7 @@ public import Mathlib.Data.Fin.Tuple.Sort
 public import Mathlib.Data.Fintype.Perm
 public import Mathlib.Data.Finset.Powerset
 public import Mathlib.Data.Finset.Card
+public import Mathlib.Data.Nat.Choose.Central
 
 @[expose] public section
 section
@@ -2947,6 +2948,482 @@ theorem lemma_five {k d : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ or
   exact rotation_bound ha hd (by omega)
 
 end Penney.Short
+end
+
+section
+
+/-! The two one-sided first-hit estimates at arbitrary offsets. -/
+namespace Penney.Loss
+open Penney.Finite Penney.Blocks Penney.TimeLaw Penney.Overlap
+
+def pair (l n : ℕ) (P Q : Word → Bool) : Finset Word :=
+  ((orders (n+l)).filter (fun w => P (st (w.take l)) && Q (st (w.drop l)))).toFinset
+
+def pairTest (k s : ℕ) (a b w : Word) :=
+  hit a b (window w k 0) && window w k s == b
+
+def q (k s : ℕ) (a b : Word) := N k s a b + N k s b b
+
+def proxy (k d s : ℕ) (a b : Word) :=
+  if s ≤ d then pair (d-s) (k+s) (safe k a b) (pairTest k s a b) else ∅
+
+def base (k d : ℕ) (a b : Word) := pair d k (safe k a b) (fun w => w == b)
+
+def relaxed (k j : ℕ) (a b : Word) :=
+  pair (j+1) k (fun w => safe k a b (st (w.take j))) (fun w => w == b)
+
+theorem pair_mem {l n : ℕ} {P Q : Word → Bool} {w : Word} :
+    w ∈ pair l n P Q ↔ w ∈ orders (n+l) ∧ P (st (w.take l)) = true ∧
+      Q (st (w.drop l)) = true := by
+  simp [pair]
+
+theorem pair_prob (l n : ℕ) (P Q : Word → Bool) :
+    ((pair l n P Q).card : ℝ) / ((n+l).factorial : ℝ) = prob l P * prob n Q := by
+  rw [pair,List.toFinset_card_of_nodup ((nodup_orders _).filter _),
+      ← List.countP_eq_length_filter]
+  exact normalized_joint l n P Q
+
+theorem single {k : ℕ} {b : Word} (hb : b ∈ orders k) :
+    prob (K := ℝ) k (fun w => w == b) = 1 / (k.factorial : ℝ) := by
+  rw [prob,← List.count_eq_countP,(nodup_orders k).count,ite_eq_left hb,Nat.cast_one]
+
+theorem pair_test_prob (k s : ℕ) {a b : Word} (hne : a ≠ b) :
+    prob (K := ℝ) (k+s) (pairTest k s a b) = (q k s a b : ℝ) / ((k+s).factorial : ℝ) := by
+  have he : ((orders (k+s)).filter (pairTest k s a b)).toFinset =
+      rows k s a b ∪ rows k s b b := by
+    ext w
+    simp only [List.mem_toFinset,List.mem_filter,pairTest,hit,Bool.and_eq_true,Bool.or_eq_true,
+      beq_iff_eq,rows,Finset.mem_union,Finset.mem_filter]
+    tauto
+  have hd : Disjoint (rows k s a b) (rows k s b b) := by
+    apply Finset.disjoint_left.mpr
+    intro w hw hz
+    exact hne ((Finset.mem_filter.mp hw).2.1.symm.trans (Finset.mem_filter.mp hz).2.1)
+  rw [prob,List.countP_eq_length_filter,← List.toFinset_card_of_nodup ((nodup_orders _).filter _),
+    he,Finset.card_union_of_disjoint hd]
+  rfl
+
+theorem end_window {k d : ℕ} {w : Word} (hw : w ∈ orders (k+d)) :
+    st (w.drop d) = window w k d := by
+  have hl : w.length = k+d := by simpa using (mem_orders.mp hw).length_eq
+  rw [window,List.take_of_length_le (by rw [List.length_drop,hl];omega)]
+
+theorem proxy_mem {k d s : ℕ} {a b w : Word} (hs : s ≤ d) :
+    w ∈ proxy k d s a b ↔ w ∈ orders (k+d) ∧
+      (∀ i, i+k ≤ d-s → hit a b (window w k i) = false) ∧
+      hit a b (window w k (d-s)) = true ∧ window w k d = b := by
+  rw [proxy,ite_eq_left hs,pair_mem,show k+s+(d-s) = k+d by omega]
+  apply and_congr_right
+  intro hw
+  have hl : w.length = k+d := by simpa using (mem_orders.mp hw).length_eq
+  rw [safe_prefix (by omega : d-s ≤ w.length),pairTest, Bool.and_eq_true,beq_iff_eq,
+    window_st,window_st,window, List.drop_zero,window, List.drop_drop,
+    show d-s+s = d by omega]
+  rfl
+
+theorem base_mem {k d : ℕ} {a b w : Word} :
+    w ∈ base k d a b ↔ w ∈ orders (k+d) ∧
+      (∀ i, i+k ≤ d → hit a b (window w k i) = false) ∧ window w k d = b := by
+  rw [base,pair_mem]
+  apply and_congr_right
+  intro hw
+  have hl : w.length = k+d := by simpa using (mem_orders.mp hw).length_eq
+  rw [safe_prefix (by omega : d ≤ w.length),beq_iff_eq,end_window hw]
+
+theorem relaxed_mem {k j : ℕ} {a b w : Word} :
+    w ∈ relaxed k j a b ↔ w ∈ orders (k+(j+1)) ∧
+      (∀ i, i+k ≤ j → hit a b (window w k i) = false) ∧ window w k (j+1) = b := by
+  rw [relaxed,pair_mem]
+  apply and_congr_right
+  intro hw
+  have hl : w.length = k+(j+1) := by simpa using (mem_orders.mp hw).length_eq
+  rw [safe_prefix (by simp [st,hl] : j ≤ (st (w.take (j+1))).length),
+    beq_iff_eq,end_window hw]
+  have h : ∀ i, i+k ≤ j → window (st (w.take (j+1))) k i = window w k i := by
+    intro i hi
+    rw [window_st,window,List.drop_take,List.take_take,Nat.min_eq_left (by omega)]
+    rfl
+  exact and_congr_left' ⟨fun hp i hi => by rw [← h i hi];exact hp i hi,
+    fun hp i hi => by rw [h i hi];exact hp i hi⟩
+
+theorem upper_count (k j : ℕ) (a b : Word) :
+    wins k (j+1) a b + (proxy k (j+1) 1 a b).card ≤ (relaxed k j a b).card := by
+  let W := (winnerOrders k (j+1) a b).toFinset
+  let Q := proxy k (j+1) 1 a b
+  have hd : Disjoint W Q := by
+    apply Finset.disjoint_left.mpr
+    intro w hw hq
+    have h := (mem_winnerOrders.mp (List.mem_toFinset.mp hw)).2.2 j (by omega)
+    have he := ((proxy_mem (by omega : 1 ≤ j+1)).mp hq).2.2.1
+    simp [hit,h] at he
+  have hu : W ∪ Q ⊆ relaxed k j a b := by
+    intro w hw
+    apply relaxed_mem.mpr
+    rcases Finset.mem_union.mp hw with h|h
+    · obtain ⟨hp,he,hs⟩ := mem_winnerOrders.mp (List.mem_toFinset.mp h)
+      refine ⟨mem_orders.mpr hp,fun i hi => ?_,he⟩
+      have hne := hs i (by omega)
+      simp [hit,hne]
+    · obtain ⟨hp,hs,_,he⟩ := (proxy_mem (by omega : 1 ≤ j+1)).mp h
+      exact ⟨hp,hs,he⟩
+  have hc := Finset.card_le_card hu
+  rw [Finset.card_union_of_disjoint hd] at hc
+  rw [wins_eq_length,← List.toFinset_card_of_nodup (nodup_winnerOrders ..)]
+  exact hc
+
+theorem lower_count (k d : ℕ) (a b : Word) :
+    (base k d a b).card ≤ wins k d a b +
+      ∑ s ∈ Finset.Ico 1 k, (proxy k d s a b).card := by
+  let W := (winnerOrders k d a b).toFinset
+  let Q := fun s => proxy k d s a b
+  have hu : base k d a b ⊆ W ∪ (Finset.Ico 1 k).biUnion Q := by
+    intro w hw
+    obtain ⟨hp,hs,he⟩ := base_mem.mp hw
+    apply Finset.mem_union.mpr
+    by_cases ht : ∀ i < d, hit a b (window w k i) = false
+    · left
+      apply List.mem_toFinset.mpr
+      refine mem_winnerOrders.mpr ⟨mem_orders.mp hp,he,?_⟩
+      simpa [hit] using ht
+    · push Not at ht
+      obtain ⟨i,hi,hh⟩ := ht
+      have hl : d < i+k := Nat.lt_of_not_ge (fun h => hh (hs i h))
+      right
+      apply Finset.mem_biUnion.mpr
+      refine ⟨d-i,Finset.mem_Ico.mpr (by omega),(proxy_mem (by omega : d-i ≤ d)).mpr ?_⟩
+      rw [show d-(d-i)=i by omega]
+      exact ⟨hp,fun t h => hs t (by omega), by simpa using hh,he⟩
+  rw [wins_eq_length,← List.toFinset_card_of_nodup (nodup_winnerOrders ..)]
+  exact le_trans (Finset.card_le_card hu) (le_trans (Finset.card_union_le _ _)
+    (Nat.add_le_add_left Finset.card_biUnion_le _))
+
+noncomputable def term (k d s : ℕ) (a b : Word) : ℝ :=
+  f k a b (d-s) * ((q k s a b : ℝ) / ((k+s).factorial : ℝ))
+
+theorem proxy_prob {k d s : ℕ} {a b : Word} (hne : a ≠ b) (hs : s ≤ d) :
+    ((proxy k d s a b).card : ℝ) / ((k+d).factorial : ℝ) = term k d s a b := by
+  have he := pair_prob (d-s) (k+s) (safe k a b) (pairTest k s a b)
+  rw [show k+s+(d-s)=k+d by omega,pair_test_prob k s hne] at he
+  rw [proxy,ite_eq_left hs]
+  exact he
+
+theorem upper (k j : ℕ) {a b : Word} (hb : b ∈ orders k) (hne : a ≠ b) :
+    mass k a b (j+1) + term k (j+1) 1 a b ≤ f k a b j / (k.factorial : ℝ) := by
+  have h := upper_count k j a b
+  have hc : (wins k (j+1) a b : ℝ) + ((proxy k (j+1) 1 a b).card : ℝ) ≤
+      ((relaxed k j a b).card : ℝ) := by exact_mod_cast h
+  have he := div_le_div_of_nonneg_right hc (fac (k+(j+1))).le
+  rw [add_div,proxy_prob hne (by omega),relaxed,pair_prob,single hb] at he
+  have hp : prob (K := ℝ) (j+1) (fun w => safe k a b (st (w.take j))) = f k a b j :=
+    normalized_previous k j a b
+  rw [hp,← mul_div_assoc,mul_one] at he
+  exact he
+
+theorem lower (k d : ℕ) {a b : Word} (hb : b ∈ orders k) (hne : a ≠ b) :
+    f k a b d / (k.factorial : ℝ) ≤ mass k a b d +
+      ∑ s ∈ Finset.Ico 1 k, term k d s a b := by
+  have h : ((base k d a b).card : ℝ) ≤ (wins k d a b : ℝ) +
+      ∑ s ∈ Finset.Ico 1 k, ((proxy k d s a b).card : ℝ) := by
+    exact_mod_cast lower_count k d a b
+  have he := div_le_div_of_nonneg_right h (fac (k+d)).le
+  rw [base,pair_prob,single hb,← mul_div_assoc,mul_one,add_div,
+      div_eq_mul_inv (∑ s ∈ Finset.Ico 1 k, ((proxy k d s a b).card : ℝ)),Finset.sum_mul] at he
+  simp only [← div_eq_mul_inv] at he
+  apply le_trans he
+  apply add_le_add_right
+  apply Finset.sum_le_sum
+  intro s _
+  by_cases hs : s ≤ d
+  · exact le_of_eq (proxy_prob hne hs)
+  · rw [proxy,ite_eq_right hs,Finset.card_empty,Nat.cast_zero,zero_div,term]
+    exact mul_nonneg (Totals.f_nonneg ..) (div_nonneg (Nat.cast_nonneg _) (fac _).le)
+
+end Penney.Loss
+end
+
+section
+
+/-! The normalized pointwise lower bound in Section 5. -/
+namespace Penney.Point
+open Penney.Finite Penney.TimeLaw Penney.Overlap Penney.Loss
+
+noncomputable def ratio (k : ℕ) : ℝ := 1 + 4 / (k.factorial : ℝ)
+
+noncomputable def charge (k : ℕ) (a b : Word) (s : ℕ) : ℝ :=
+  (q k s a b : ℝ) * ((k+1).factorial : ℝ) / ((k+s).factorial : ℝ) * ratio k ^ (s-1)
+
+noncomputable def penalty (k : ℕ) (a b : Word) : ℝ :=
+  2 * ((k : ℝ)+1) / (k.factorial : ℝ) * ratio k ^ (k-1) +
+    ∑ s ∈ Finset.Ico 2 k, charge k a b s
+
+theorem first_sum {l k : ℕ} (f : ℕ → ℝ) (hl : l < k) :
+    ∑ s ∈ Finset.Ico l k, f s = f l + ∑ s ∈ Finset.Ico (l+1) k, f s := by
+  have he : (Finset.Ico l k).erase l = Finset.Ico (l+1) k := by
+    ext i
+    simp only [Finset.mem_erase,Finset.mem_Ico]
+    omega
+  rw [← Finset.add_sum_erase _ f (Finset.mem_Ico.mpr ⟨le_rfl,hl⟩),he]
+
+theorem past {k : ℕ} (hk : 5 ≤ k) (a b : Word) (j s : ℕ) (hs : 1 ≤ s) :
+    f (K := ℝ) k a b (j+1-s) ≤ ratio k ^ (s-1) * f k a b j := by
+  have hf := survival (K := ℝ) k a b hk j
+  have hr : 1 ≤ ratio k := le_add_of_nonneg_right (div_nonneg (by norm_num) (fac _).le)
+  exact le_trans (hf.2 _ (by omega)) (mul_le_mul_of_nonneg_right
+    (pow_le_pow_right₀ hr (by omega)) hf.1.le)
+
+theorem term_le {k : ℕ} (hk : 5 ≤ k) (a b : Word) (j s : ℕ) (hs : 1 ≤ s) :
+    ((k+1).factorial : ℝ) * term k (j+1) s a b ≤ f k a b j * charge k a b s := by
+  have hp : 0 ≤ (q k s a b : ℝ) / ((k+s).factorial : ℝ) :=
+    div_nonneg (Nat.cast_nonneg _) (fac _).le
+  unfold term charge
+  refine le_trans (mul_le_mul_of_nonneg_left (mul_le_mul_of_nonneg_right
+    (past hk a b j s hs) hp) (fac _).le) ?_
+  exact le_of_eq (by ring)
+
+theorem at_one (k j : ℕ) (a b : Word) :
+    ((k+1).factorial : ℝ) * term k (j+1) 1 a b = f k a b j * (load k b a : ℝ) := by
+  have he : q k 1 a b = load k b a := by
+    rw [q,load,one_step_overlap,one_step_overlap,Nat.add_comm]
+  rw [term,he,Nat.add_sub_cancel, mul_left_comm,mul_div_cancel₀ _ (fac _).ne']
+
+theorem rescale (k : ℕ) (y : ℝ) :
+    ((k+1).factorial : ℝ) * (y / (k.factorial : ℝ)) = ((k : ℝ)+1)*y := by
+  rw [Nat.factorial_succ,Nat.cast_mul,Nat.cast_succ,mul_assoc,mul_div_cancel₀ _ (fac _).ne']
+
+theorem point {k : ℕ} (hk : 5 ≤ k) {a b : Word}
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) (j : ℕ) :
+    (load k a b : ℝ) - load k b a - penalty k a b ≤
+      ((k+1).factorial : ℝ) * (mass k a b (j+1) - mass k b a (j+1)) / f k a b j := by
+  have hf := (survival (K := ℝ) k a b hk j).1
+  have hu := mul_le_mul_of_nonneg_left (upper k j ha hne.symm) (fac (k+1)).le
+  rw [mul_add,at_one,rescale,Totals.symmetric k a b] at hu
+  have hl := mul_le_mul_of_nonneg_left (lower k (j+1) hb hne) (fac (k+1)).le
+  rw [first_sum _ (by omega : 1 < k),mul_add,mul_add,at_one,rescale,Finset.mul_sum] at hl
+  have ht : (∑ s ∈ Finset.Ico 2 k, ((k+1).factorial : ℝ) * term k (j+1) s a b) ≤
+      f k a b j * ∑ s ∈ Finset.Ico 2 k, charge k a b s := by
+    rw [Finset.mul_sum]
+    exact Finset.sum_le_sum fun s hs => term_le hk a b j s
+      (by have := Finset.mem_Ico.mp hs; omega)
+  have hs := step (K := ℝ) k a b (by omega) j
+  have hp := past hk a b j k (by omega)
+  have hv := mul_le_mul_of_nonneg_left hp
+    (show 0 ≤ 2/(k.factorial : ℝ) from div_nonneg (by norm_num) (fac _).le)
+  have hx : f k a b j - f k a b (j+1) ≤
+      (2/(k.factorial : ℝ))*(ratio k ^ (k-1)* f k a b j) := by linarith
+  have hm := mul_le_mul_of_nonneg_left hx (show 0 ≤ (k : ℝ)+1 by positivity)
+  rw [le_div_iff₀ hf,penalty]
+  rw [show (1:ℕ)+1=2 by rfl] at hl
+  simp only [div_eq_mul_inv] at hm ⊢
+  linarith only [hu,hl,ht,hm]
+
+theorem process_point {Ω : Type*} [MeasurableSpace Ω] {P : MeasureTheory.Measure Ω}
+    {μ : MeasureTheory.Measure ℝ} [MeasureTheory.IsProbabilityMeasure μ]
+    (hn : ∀ x, μ {x} = 0) {X : Ω → ℕ → ℝ} (hi : Race.iid P μ X)
+    {k : ℕ} (hk : 5 ≤ k) {a b : Word}
+    (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) (j : ℕ) :
+    (load k a b : ℝ) - load k b a - penalty k a b ≤
+      ((k+1).factorial : ℝ) * Race.advantage P X k a b (j+1) / f k a b j := by
+  rw [Race.advantage,Race.process_mass hn hi,Race.process_mass hn hi]
+  exact point hk ha hb hne j
+
+end Penney.Point
+end
+
+section
+
+/-! Uniform error bounds for the time comparison, including k = 8. -/
+namespace Penney.Tail
+open Penney.Finite Penney.TimeLaw Penney.Overlap Penney.Loss Penney.Point
+
+theorem budgets {k : ℕ} (hk : 8 ≤ k) :
+    5760 * (k-1) ≤ k.factorial ∧ 4480 * (k+1) ≤ k.factorial := by
+  induction k, hk using Nat.le_induction with
+  | base => decide
+  | succ k hk ih =>
+    rw [Nat.factorial_succ]
+    have h := Nat.mul_le_mul_right k.factorial (by omega : 2 ≤ k+1)
+    omega
+
+theorem growth {k : ℕ} (hk : 8 ≤ k) {s : ℕ} (hs : s ≤ k) :
+    ratio k ^ (s-1) ≤ 40320 / 40292 := by
+  have hf := fac (K := ℝ) k
+  have he : 5760 * ((s-1 : ℕ) : ℝ) ≤ k.factorial := by
+    exact_mod_cast Nat.le_trans (Nat.mul_le_mul_left 5760 (Nat.sub_le_sub_right hs 1)) (budgets hk).1
+  have hp : ((s-1 : ℕ) : ℝ) * (4/(k.factorial : ℝ)) ≤ 28/40320 := by
+    rw [← mul_div_assoc, div_le_iff₀ hf]
+    linarith
+  have hx := Survival.power_budget (4/(k.factorial : ℝ)) (by positivity) (s-1)
+  have hm := mul_le_mul_of_nonneg_left hp (show 0 ≤ ratio k ^ (s-1) by unfold ratio; positivity)
+  unfold ratio at hm ⊢
+  linarith
+
+theorem loss_bound {k : ℕ} (hk : 8 ≤ k) :
+    2 * ((k : ℝ)+1) / (k.factorial : ℝ) ≤ 18/40320 := by
+  have he : 4480 * ((k : ℝ)+1) ≤ k.factorial := by exact_mod_cast (budgets hk).2
+  rw [div_le_iff₀ (fac _)]
+  linarith
+
+theorem consecutive (k : ℕ) (hk : 8 ≤ k) :
+    10 * (k+1).factorial ≤ (k+2).factorial ∧
+    110 * (k+1).factorial ≤ (k+3).factorial ∧
+    1320 * (k+1).factorial ≤ (k+4).factorial := by
+  have h (s : ℕ) : (8+(s+1)) * (k+s).factorial ≤ (k+s+1).factorial := by
+    rw [Nat.factorial_succ (k+s)]
+    exact Nat.mul_le_mul_right _ (by omega)
+  have h₁ : 10 * (k+1).factorial ≤ (k+2).factorial := h 1
+  have h₂ : 11 * (k+2).factorial ≤ (k+3).factorial := h 2
+  have h₃ : 12 * (k+3).factorial ≤ (k+4).factorial := h 3
+  omega
+
+theorem binom_succ (d : ℕ) :
+    (2*(d+1)).choose (d+1) ≤ 4 * (2*d).choose d := by
+  change (d+1).centralBinom ≤ 4*d.centralBinom
+  apply Nat.le_of_mul_le_mul_left _ (Nat.succ_pos d)
+  rw [Nat.succ_mul_centralBinom_succ,← Nat.mul_assoc]
+  exact Nat.mul_le_mul_right _ (by omega)
+
+noncomputable def W (k s : ℕ) : ℝ :=
+  (3/2) * ((2*s).choose s : ℝ) * ((k+1).factorial : ℝ) / ((k+s).factorial : ℝ)
+
+theorem W_nonneg (k s : ℕ) : 0 ≤ W k s := by
+  unfold W
+  positivity
+
+theorem shrink {k s : ℕ} (hk : 8 ≤ k) (hs : 4 ≤ s) :
+    W k (s+1) ≤ (4/13) * W k s := by
+  have h₁ : ((2*(s+1)).choose (s+1) : ℝ) ≤ 4 * ((2*s).choose s : ℝ) := by
+    exact_mod_cast binom_succ s
+  have h₂ : 13 * ((k+s).factorial : ℝ) ≤ ((k+(s+1)).factorial : ℝ) := by
+    have hh : 13 * (k+s).factorial ≤ (k+(s+1)).factorial := by
+      rw [← Nat.add_assoc,Nat.factorial_succ]
+      exact Nat.mul_le_mul_right _ (by omega)
+    exact_mod_cast hh
+  have h₃ := mul_le_mul_of_nonneg_right h₁ (fac (K := ℝ) (k+s)).le
+  have h₄ := mul_le_mul_of_nonneg_left h₂ (Nat.cast_nonneg ((2*s).choose s) : (0:ℝ) ≤ _)
+  unfold W
+  rw [← mul_div_assoc, div_le_div_iff₀ (fac _) (fac _)]
+  have h₅ := mul_le_mul_of_nonneg_right h₃ (fac (K := ℝ) (k+1)).le
+  have h₆ := mul_le_mul_of_nonneg_right h₄ (fac (K := ℝ) (k+1)).le
+  linarith only [h₅,h₆]
+
+theorem four {k : ℕ} (hk : 8 ≤ k) : W k 4 ≤ 105/1320 := by
+  have he : 1320 * ((k+1).factorial : ℝ) ≤ ((k+4).factorial : ℝ) := by
+    exact_mod_cast (consecutive k hk).2.2
+  rw [W,show Nat.choose (2*4) 4 = 70 by decide,div_le_iff₀ (fac _)]
+  norm_num
+  linarith
+
+theorem geometric {k n : ℕ} (hk : 8 ≤ k) (hn : 4 ≤ n) :
+    (∑ s ∈ Finset.Ico 4 n, W k s) + 13/9 * W k n ≤ 13/9 * W k 4 := by
+  induction n, hn using Nat.le_induction with
+  | base => simp
+  | succ n hn ih =>
+    rw [Finset.sum_Ico_succ_top hn]
+    linarith only [ih,shrink hk hn]
+
+theorem small_shift {k s m t : ℕ} {a b : Word} (hk : 8 ≤ k) (hs : s ≤ k)
+    (hq : q k s a b ≤ m) (ht : 0 < t) (hf : t * (k+1).factorial ≤ (k+s).factorial) :
+    charge k a b s ≤ ((m : ℝ)/t) * (40320/40292) := by
+  apply mul_le_mul _ (growth hk hs) (by unfold ratio; positivity) (by positivity)
+  have h₁ : (q k s a b : ℝ) ≤ m := by exact_mod_cast hq
+  have h₂ : (t : ℝ) * ((k+1).factorial : ℝ) ≤ ((k+s).factorial : ℝ) := by exact_mod_cast hf
+  rw [div_le_div_iff₀ (fac _) (Nat.cast_pos.mpr ht)]
+  have h₃ := mul_le_mul_of_nonneg_right h₁ (fac (K := ℝ) (k+1)).le
+  have h₄ := mul_le_mul_of_nonneg_right h₃ (Nat.cast_nonneg t)
+  have h₅ := mul_le_mul_of_nonneg_left h₂ (Nat.cast_nonneg m)
+  linarith only [h₄,h₅]
+
+theorem remainder {k : ℕ} {a b : Word} (hk : 8 ≤ k) (hb : b ∈ orders k) :
+    ∑ s ∈ Finset.Ico 4 k, charge k a b s ≤ (13/9 * (105/1320)) * (40320/40292) := by
+  have ht : (∑ s ∈ Finset.Ico 4 k, W k s) ≤ 13/9 * (105/1320) := by
+    linarith only [geometric hk (by omega : 4 ≤ k),W_nonneg k k,four hk]
+  refine le_trans ?_ (mul_le_mul_of_nonneg_right ht (by norm_num : (0:ℝ) ≤ 40320/40292))
+  rw [Finset.sum_mul]
+  apply Finset.sum_le_sum
+  intro s hs
+  obtain ⟨h₁,h₂⟩ := Finset.mem_Ico.mp hs
+  unfold charge
+  apply mul_le_mul _ (growth hk h₂.le) (by unfold ratio;positivity) (W_nonneg k s)
+  have h₃ : 2*q k s a b ≤ 3*(2*s).choose s := by
+    rw [q,Nat.add_comm (N k s a b)]
+    exact load_bound hb a (by omega) h₂
+  have h₄ : 2 * (q k s a b : ℝ) ≤ 3 * ((2*s).choose s : ℝ) := by exact_mod_cast h₃
+  exact div_le_div_of_nonneg_right (mul_le_mul_of_nonneg_right (by linarith) (fac _).le)
+    (fac _).le
+
+theorem penalty_lt {k : ℕ} {a b : Word} (hk : 8 ≤ k) (ha : a ∈ orders k)
+    (hb : b ∈ orders k) (hne : a ≠ b) (hl : load k b a < load k a b) :
+    penalty k a b < 1 := by
+  have h₂ : q k 2 a b ≤ 6 := by
+    have h := Short.short_load (d := 2) ha hb hne (by decide) (by omega) hl
+    exact h
+  have h₃ : q k 3 a b ≤ 20 := by
+    have h := Short.short_load (d := 3) ha hb hne (by decide) (by omega) hl
+    exact h
+  have e₂ := small_shift hk (by omega) h₂ (by decide : 0 < 10) (consecutive k hk).1
+  have e₃ := small_shift hk (by omega) h₃ (by decide : 0 < 110) (consecutive k hk).2.1
+  have e₀ := mul_le_mul (loss_bound hk) (growth hk (le_refl k))
+    (by unfold ratio; positivity) (by norm_num)
+  have e₄ := remainder (a := a) hk hb
+  rw [penalty,first_sum _ (by omega : 2 < k), show (2:ℕ)+1 = 3 by rfl,
+    first_sum _ (by omega : 3 < k), show (3:ℕ)+1 = 4 by rfl]
+  norm_num at e₂ e₃
+  linarith only [e₀,e₂,e₃,e₄]
+
+theorem all_offsets {k : ℕ} {a b : Word} (hk : 8 ≤ k) (ha : a ∈ orders k)
+    (hb : b ∈ orders k) (hne : a ≠ b) (hl : load k b a < load k a b)
+    (d : ℕ) (hd : 0 < d) : wins k d b a < wins k d a b := by
+  cases d with
+  | zero => omega
+  | succ j =>
+    have he : (load k b a : ℝ) + 1 ≤ load k a b := by exact_mod_cast hl
+    have ht := penalty_lt hk ha hb hne hl
+    have hp := point (by omega : 5 ≤ k) ha hb hne j
+    have h₀ := lt_of_lt_of_le (by linarith : 0 < (load k a b : ℝ) - load k b a - penalty k a b) hp
+    have hf := (survival (K := ℝ) k a b (by omega) j).1
+    rw [lt_div_iff₀ hf,zero_mul,mul_pos_iff_of_pos_left (fac _),sub_pos,
+      mass,mass,div_lt_div_iff_of_pos_right (fac _),Nat.cast_lt] at h₀
+    exact h₀
+
+end Penney.Tail
+end
+
+section
+
+/-! Theorem 3 for all k at least eight, directly on the iid process. -/
+namespace Penney.LargeTime
+open MeasureTheory Penney.Finite Penney.Race Penney.Totals Penney.Tail Penney.Shift
+variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} {μ : Measure ℝ}
+  [IsProbabilityMeasure μ] {X : Ω → ℕ → ℝ}
+
+theorem criterion (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : 8 ≤ k)
+    {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    (∀ d, 0 < d → 0 < advantage P X k a b d) ↔ load k b a < load k a b := by
+  constructor
+  · exact fun h => (Race.necessary hn hi ha hb hne h).1
+  · exact fun hl d hd => (strict_iff hn hi _ _ _ _).mpr (all_offsets hk ha hb hne hl d hd)
+
+theorem rotation (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : 8 ≤ k)
+    {a : Word} (ha : a ∈ orders k) :
+    ∀ d, 0 < d → 0 < advantage P X k a (rotate a) d :=
+  (criterion hn hi hk ha (rotation_reply ha (by omega)).1 (not_rotation ha (by omega))).mpr
+    (rotation_advantage ha (by omega))
+
+theorem total_sign [IsProbabilityMeasure P] (hn : ∀ x, μ {x} = 0) (hi : iid P μ X)
+    {k : ℕ} (hk : 8 ≤ k) {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hne : a ≠ b) :
+    (load k b a < load k a b → 1/2 < p P X k a b) ∧
+    (load k a b < load k b a → p P X k a b < 1/2) := by
+  rw [p,win_probability hn hi]
+  constructor
+  · exact fun hl => load_to_total (by omega) ha hb hne hl
+      (fun d hd => (all_offsets hk ha hb hne hl d (by omega)).le)
+  · intro hl
+    have h := load_to_total (by omega) hb ha hne.symm hl
+      (fun d hd => (all_offsets hk hb ha hne.symm hl d (by omega)).le)
+    linarith [exhaustive (by omega) ha hb hne]
+
+end Penney.LargeTime
 end
 
 section
