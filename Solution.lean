@@ -4200,6 +4200,554 @@ end
 
 section
 
+/-! Relate zero-based propagation states to one-based complete sample orders. -/
+namespace Penney.Prefix
+open Penney.Finite Penney.FirstHit Penney.Blocks Penney.Shift
+
+def down (a : Word) := a.map (fun x => x-1)
+def state (k : Nat) (w : Word) := down (w.take (k-1))
+
+theorem up {k : Nat} {a : Word} (ha : a ∈ orders k) :
+    (down a).map Nat.succ = a := by
+  rw [down,List.map_map]
+  conv => rhs; rw [← List.map_id a]
+  apply List.map_congr_left
+  intro t ht
+  have := range_iff.mp ((mem_orders.mp ha).mem_iff.mp ht)
+  simp
+  omega
+
+theorem up_state {n : Nat} {w : Word} (hw : w ∈ orders n) (k : Nat) :
+    (state k w).map Nat.succ = w.take (k-1) := by
+  rw [state,down,List.map_take,List.map_take,← down,up hw]
+
+theorem below_count (s : Word) (r : Nat) :
+    s.countP (fun x => x < r) = Propagation.below r s := by
+  induction s with
+  | nil => rfl
+  | cons x s ih =>
+    rw [List.countP_cons,ih,Propagation.below]
+    simp [Nat.add_comm]
+
+theorem new_order (s : Word) (r : Nat) :
+    st (prepend (s.map Nat.succ) (r+1)) = (Propagation.window s r).map Nat.succ := by
+  rw [st,prepend,List.map_cons,Propagation.window,List.map_cons]
+  congr 1
+  · rw [List.countP_cons,List.countP_map,List.countP_map,← below_count]
+    simp only [decide_eq_true_eq,Nat.lt_irrefl,ite_false,Nat.add_zero]
+    refine congrArg Nat.succ ?_
+    apply List.countP_congr
+    intro x hx
+    simp only [Function.comp_apply,decide_eq_true_eq,liftRank]
+    split <;> simp <;> omega
+  · simp only [List.map_map]
+    apply List.map_congr_left
+    intro x hx
+    simp only [Function.comp_def,List.countP_cons,List.countP_map]
+    have he : s.countP (fun t => decide (liftRank (r+1) t.succ < liftRank (r+1) x.succ)) =
+        Propagation.below x s := by
+      simp only [lift_lt,Nat.succ_lt_succ_iff,below_count]
+    rw [he]
+    have hv : r+1 < liftRank (r+1) x.succ ↔ r ≤ x := by
+      unfold liftRank
+      split <;> omega
+    simp [hv]
+
+theorem allowed_iff {k n : Nat} {a b w : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hw : w ∈ orders n) (hk : 1 ≤ k) (r : Nat) :
+    Propagation.allowed (down a) (down b) (state k w) r = true ↔
+      window (prepend w (r+1)) k 0 ≠ a ∧ window (prepend w (r+1)) k 0 ≠ b := by
+  have he : window (prepend w (r+1)) k 0 =
+      (Propagation.window (state k w) r).map Nat.succ := by
+    rw [← new_order,up_state hw,window,List.drop_zero]
+    cases k with
+    | zero => omega
+    | succ k => rw [prepend,List.take_succ_cons,← List.map_take];rfl
+  have hm (c : Word) (hc : c ∈ orders k) (z : Word) :
+      z.map Nat.succ = c ↔ z = down c := by
+    conv => lhs; rhs; rw [← up hc]
+    exact List.map_inj_right (by intros; omega)
+  rw [Propagation.allowed,decide_eq_true_eq,he]
+  simp only [ne_eq,hm a ha,hm b hb]
+
+theorem state_next {k n : Nat} {w : Word} (hw : w ∈ orders n) (hk : 2 ≤ k) (hn : k ≤ n)
+    (r : Nat) :
+    state k (prepend w (r+1)) = Propagation.next (state k w) r := by
+  have hl := Step.len hw
+  obtain ⟨j,rfl⟩ : ∃ j, k = j+2 := ⟨k-2,by omega⟩
+  change down ((prepend w (r+1)).take (j+1)) =
+    Propagation.next (down (w.take (j+1))) r
+  rw [prepend,List.take_succ_cons,← List.map_take,Propagation.next,down,List.map_cons,
+    down,← List.map_dropLast,List.dropLast_eq_take,List.length_take,List.take_take,
+    Nat.min_eq_left (by omega : j+1 ≤ w.length),Nat.min_eq_left (by omega : j+1-1 ≤ j+1)]
+  congr 1
+  rw [List.map_map,List.map_map]
+  apply List.map_congr_left
+  intro t ht
+  have hx := range_iff.mp ((mem_orders.mp hw).mem_iff.mp (List.mem_of_mem_take ht))
+  simp only [Function.comp_apply,liftRank,Propagation.bump]
+  split <;> split <;> omega
+
+theorem later (w : Word) (r k i : Nat) :
+    window (prepend w (r+1)) k (i+1) = window w k i := by
+  rw [window,prepend,List.drop_succ_cons,← List.map_drop,← List.map_take,
+      lift_preserves_order,window]
+
+end Penney.Prefix
+end
+
+section
+
+/-! A bijective first-hit recurrence by adjoining one rank on the left. -/
+namespace Penney.Branch
+open Penney.Finite Penney.FirstHit Penney.Blocks Penney.Prefix
+
+def children (k d : Nat) (a b w : Word) : List Word :=
+  (((List.range (k+d+1)).filter (Propagation.allowed (down a) (down b) (state k w))).map
+    (fun r => prepend w (r+1)))
+
+theorem unique (k d : Nat) (a b : Word) :
+    ((winnerOrders k d a b).flatMap (children k d a b)).Nodup := by
+  apply List.pairwise_flatMap.mpr
+  constructor
+  · intro w _
+    apply List.pairwise_map.mpr
+    apply List.Pairwise.imp _ (List.nodup_range.filter _)
+    intro x y h he
+    exact h (Nat.succ.inj (List.cons.inj he).1)
+  · apply List.Pairwise.imp _ (nodup_winnerOrders k d a b)
+    intro x y h u hu v hv he
+    obtain ⟨r,_,rfl⟩ := List.mem_map.mp hu
+    obtain ⟨s,_,rfl⟩ := List.mem_map.mp hv
+    have eq := Nat.succ.inj (List.cons.inj he).1
+    subst s
+    apply h
+    rw [← undo (r+1) x,(List.cons.inj he).2,undo]
+
+theorem nonempty_suffix {k d : Nat} {a b w : Word} (hw : w ∈ winnerOrders k d a b) :
+    w ∈ orders (k+d) := mem_orders.mpr (mem_winnerOrders.mp hw).1
+
+theorem enumerate {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hk : 1 ≤ k) (d : Nat) :
+    (winnerOrders k (d+1) a b).Perm ((winnerOrders k d a b).flatMap (children k d a b)) := by
+  apply (List.perm_ext_iff_of_nodup (nodup_winnerOrders ..) (unique ..)).mpr
+  intro z
+  rw [List.mem_flatMap]
+  constructor
+  · intro hz
+    have hp : z ∈ orders (k+d+1) := nonempty_suffix (k := k) (d := d+1) hz
+    obtain ⟨j,hj,hm⟩ := List.mem_flatMap.mp ((all_orders (k+d)).mem_iff.mp hp)
+    obtain ⟨w,hw,rfl⟩ := List.mem_map.mp hm
+    cases j with
+    | zero => have := range_iff.mp hj;omega
+    | succ r =>
+      obtain ⟨_,h₁,h₂⟩ := mem_winnerOrders.mp hz
+      rw [later] at h₁
+      refine ⟨w,mem_winnerOrders.mpr ⟨mem_orders.mp hw,h₁,?_⟩,?_⟩
+      · intro i hi
+        have hi' := h₂ (i+1) (by omega)
+        rwa [later] at hi'
+      · apply List.mem_map.mpr
+        exact ⟨r,List.mem_filter.mpr ⟨List.mem_range.mpr (by have := range_iff.mp hj;omega),
+          (allowed_iff ha hb hw hk r).mpr (h₂ 0 (by omega))⟩,rfl⟩
+  · rintro ⟨w,hw,hz⟩
+    obtain ⟨r,hr,rfl⟩ := List.mem_map.mp hz
+    obtain ⟨hr,ht⟩ := List.mem_filter.mp hr
+    obtain ⟨hp,h₁,h₂⟩ := mem_winnerOrders.mp hw
+    have hu := (allowed_iff ha hb (nonempty_suffix hw) hk r).mp ht
+    have hv := List.mem_range.mp hr
+    apply mem_winnerOrders.mpr
+    have hv' : r+1 ∈ List.range' 1 (k+d+1) := range_iff.mpr (by omega)
+    refine ⟨prepend_perm hp hv',by rw [later,h₁],?_⟩
+    intro i hi
+    cases i with
+    | zero => exact hu
+    | succ i =>
+      rw [later]
+      exact h₂ i (by omega)
+
+theorem sum_children {α : Type} (l : List α) (g : α → List Word) (f : Word → Nat) :
+    ((l.flatMap g).map f).sum = (l.map (fun x => ((g x).map f).sum)).sum := by
+  induction l with
+  | nil => rfl
+  | cons x l ih => simp [ih]
+
+def mass (k d t : Nat) (a b : Word) (w : Word) : Nat :=
+  Propagation.paths (down a) (down b) t (k+d) (state k w)
+
+theorem first_hits {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hk : 2 ≤ k) (d t : Nat) :
+    wins k (d+t) a b = ((winnerOrders k d a b).map (mass k d t a b)).sum := by
+  induction t generalizing d with
+  | zero =>
+    rw [Nat.add_zero,wins_eq_length]
+    generalize winnerOrders k d a b = l
+    induction l with
+    | nil => rfl
+    | cons w l ih =>
+      rw [List.length_cons,List.map_cons,List.sum_cons,← ih]
+      simp [mass,Propagation.paths,Nat.add_comm]
+  | succ t ih =>
+    rw [show d+(t+1)=d+1+t by omega,ih (d+1),
+      ((enumerate ha hb (by omega) d).map (mass k (d+1) t a b)).sum_nat,sum_children]
+    apply congrArg List.sum
+    apply List.map_congr_left
+    intro w hw
+    rw [children,List.map_map,mass,Propagation.paths]
+    apply congrArg List.sum
+    apply List.map_congr_left
+    intro r _
+    simp only [Function.comp_apply,mass,state_next (nonempty_suffix hw) hk
+      (by omega : k ≤ k+d) r,Nat.add_assoc]
+
+end Penney.Branch
+end
+
+section
+
+/-! The signed prefix vector measures the difference between the two first-hit counts. -/
+namespace Penney.Signed
+open Penney.Finite Penney.FirstHit Penney.Prefix Penney.Branch
+
+def start (k : Nat) (a b : Word) : Propagation.Vector :=
+  [(state k b,1),(state k a,-1)]
+
+theorem singleton {k : Nat} {b : Word} (hb : b ∈ orders k) (a : Word) :
+    (winnerOrders k 0 a b).Perm [b] := by
+  apply (List.perm_ext_iff_of_nodup (nodup_winnerOrders ..) (by simp)).mpr
+  intro w
+  rw [mem_winnerOrders,List.mem_singleton]
+  have he : ∀ z ∈ orders k, window z k 0 = z := by
+    intro z hz
+    rw [window,List.drop_zero,List.take_of_length_le (Nat.le_of_eq (Step.len hz)),st_order (mem_orders.mp hz)]
+  constructor
+  · rintro ⟨hw,h,_⟩
+    rwa [he w (mem_orders.mpr hw)] at h
+  · rintro rfl
+    exact ⟨mem_orders.mp hb,he w hb,by intros;omega⟩
+
+theorem from_start {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hk : 2 ≤ k) (d : Nat) :
+    wins k d a b = Propagation.paths (down a) (down b) d k (state k b) := by
+  have h := first_hits ha hb hk 0 d
+  rw [Nat.zero_add,((singleton hb a).map _).sum_nat,List.map_singleton,List.sum_singleton] at h
+  exact h
+
+theorem symmetry (a b : Word) (t n : Nat) (s : Word) :
+    Propagation.paths a b t n s = Propagation.paths b a t n s := by
+  induction t generalizing n s with
+  | zero => rfl
+  | succ t ih =>
+    have ha : Propagation.allowed a b s = Propagation.allowed b a s := by
+      funext r
+      simp [Propagation.allowed,and_comm]
+    rw [Propagation.paths,Propagation.paths,ha]
+    apply congrArg List.sum
+    exact List.map_congr_left fun r _ => ih _ _
+
+theorem difference {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hk : 2 ≤ k) (d : Nat) :
+    (wins k d a b : Int) - wins k d b a =
+    Propagation.total (down a) (down b) d k (start k a b) := by
+  rw [from_start ha hb hk,from_start hb ha hk,symmetry (down b)]
+  simp [Propagation.total,start,Int.sub_eq_add_neg]
+
+theorem all_times {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hk : 2 ≤ k) (d : Nat) :
+    (wins k d a b : Int) - wins k d b a =
+      ((Propagation.layers (down a) (down b) d k (start k a b)).map Prod.snd).sum := by
+  rw [Propagation.layers_sum,difference ha hb hk]
+
+end Penney.Signed
+end
+
+section
+
+/-! Compress equal prefixes, preserving the signed mass at every future time. -/
+namespace Penney.Grouped
+open Penney.Propagation
+
+def push (p : Word × Int) : Vector → Vector
+  | [] => [p]
+  | q :: v => if p.1 = q.1 then (p.1,p.2+q.2) :: v else p :: q :: v
+
+def bit (i : Nat) (p : Word × Int) : Bool := (p.1.getD (i/4) 0).testBit (i%4)
+
+def radix : Nat → Vector → Vector
+  | 0, v => v
+  | _+1, [] => []
+  | _+1, [p] => [p]
+  | i+1, p::q::v =>
+    radix i ((p::q::v).filter (bit i)) ++ radix i ((p::q::v).filter (fun t => !(bit i t)))
+
+theorem radix_perm (i : Nat) (v : Vector) : (radix i v).Perm v := by
+  induction i generalizing v with
+  | zero => exact List.Perm.refl _
+  | succ i ih =>
+    match v with
+    | [] => exact List.Perm.refl _
+    | [_] => exact List.Perm.refl _
+    | p::q::v =>
+      rw [radix]
+      exact ((ih _).append (ih _)).trans (List.filter_append_perm (bit i) _)
+
+def compress (v : Vector) : Vector :=
+  (((radix (4*(v.headD ([],0)).1.length) v).foldr push []).filter fun p => p.2 != 0)
+
+def advance (a b : Word) (n : Nat) (v : Vector) : Vector := compress (step a b n v)
+
+theorem reorder {l m : List Int} (h : l.Perm m) : l.sum = m.sum := by
+  induction h with
+  | nil => rfl
+  | cons _ _ ih => simp [ih]
+  | swap => simp only [List.sum_cons,Int.add_left_comm]
+  | trans _ _ ha hb => exact ha.trans hb
+
+theorem push_preserves (a b : Word) (t n : Nat) (p : Word × Int) (v : Vector) :
+    total a b t n (push p v) = total a b t n (p :: v) := by
+  rcases p with ⟨s,i⟩
+  cases v with
+  | nil => rfl
+  | cons q v =>
+    rcases q with ⟨z,j⟩
+    simp only [push]
+    split
+    · next h => subst z; exact (merge ..).symm
+    · rfl
+
+theorem pack (a b : Word) (t n : Nat) (v : Vector) :
+    total a b t n (v.foldr push []) = total a b t n v := by
+  induction v with
+  | nil => rfl
+  | cons p v ih =>
+    rw [List.foldr_cons,push_preserves]
+    unfold total at ih ⊢
+    rw [List.map_cons,List.sum_cons,ih,List.map_cons,List.sum_cons]
+
+theorem zeros (a b : Word) (t n : Nat) (v : Vector) :
+    total a b t n (v.filter (fun p => p.2 != 0)) = total a b t n v := by
+  induction v with
+  | nil => rfl
+  | cons p v ih =>
+    unfold total at ih ⊢
+    rw [List.filter_cons]
+    split
+    · simp only [List.map_cons,List.sum_cons,ih]
+    · next h =>
+      simp at h
+      simp [ih,h]
+
+theorem compressed (a b : Word) (t n : Nat) (v : Vector) :
+    total a b t n (compress v) = total a b t n v := by
+  rw [compress,zeros,pack,total,total]
+  exact reorder ((radix_perm _ _).map _)
+
+theorem move (a b : Word) (t n : Nat) (v : Vector) :
+    total a b t (n+1) (advance a b n v) = total a b (t+1) n v := by
+  rw [advance,compressed,transfer]
+
+def reach (a b : Word) : Nat → Nat → Vector → Vector
+  | 0, _, v => v
+  | d+1, n, v => reach a b d (n+1) (advance a b n v)
+
+theorem reach_total (a b : Word) (t d n : Nat) (v : Vector) :
+    total a b t (n+d) (reach a b d n v) = total a b (d+t) n v := by
+  induction d generalizing n v with
+  | zero => rw [reach,Nat.add_zero,Nat.zero_add]
+  | succ d ih =>
+    rw [reach,show n+(d+1) = n+1+d by omega,ih,move,show d+t+1 = d+1+t by omega]
+
+def layer (k d : Nat) (a b : Word) :=
+  reach (Prefix.down a) (Prefix.down b) d k (Signed.start k a b)
+
+theorem all_times {k : Nat} {a b : Word} (ha : a ∈ Finite.orders k) (hb : b ∈ Finite.orders k)
+    (hk : 2 ≤ k) (d t : Nat) :
+    (Finite.wins k (d+t) a b : Int) - Finite.wins k (d+t) b a =
+      total (Prefix.down a) (Prefix.down b) t (k+d) (layer k d a b) := by
+  rw [layer,reach_total,Signed.difference ha hb hk]
+
+theorem forever {k d : Nat} {a b : Word} (ha : a ∈ Finite.orders k) (hb : b ∈ Finite.orders k)
+    (hk : 2 ≤ k) (hg : ∀ p ∈ layer k d a b, Good (k+d) p.1 ∧ 0 ≤ p.2)
+    (hp : 0 < ((layer k d a b).map Prod.snd).sum) (j : Nat) (hj : d ≤ j) :
+    Finite.wins k j b a < Finite.wins k j a b := by
+  obtain ⟨t,rfl⟩ := Nat.exists_eq_add_of_le hj
+  have ht := propagate (Prefix.down a) (Prefix.down b) (k+d) _ hg hp t
+  rw [← all_times ha hb hk d t] at ht
+  omega
+
+end Penney.Grouped
+end
+
+section
+
+/-! A checkable finite stopping test with a possible tie at time six. -/
+namespace Penney.Horizon
+open Penney.Propagation Penney.Grouped
+
+def sound (n : Nat) (p : Word × Int) : Bool :=
+  match p.1 with
+  | x :: y :: _ => decide (x < n ∧ y < n ∧ x ≠ y ∧ 0 ≤ p.2)
+  | _ => false
+
+def sign (f : Bool) (n : Nat) (m : Int) : Bool :=
+  if f && n == 6 then m == 0 else decide (0 < m)
+
+def verify (a b : Word) (f : Bool) : Nat → Nat → Vector → Bool
+  | 0, n, v => (!f || decide (6 < n)) && v.all (sound n) && decide (0 < (v.map Prod.snd).sum)
+  | t+1, n, v => sign f n (v.map Prod.snd).sum && verify a b f t (n+1) (advance a b n v)
+
+def test (k t : Nat) (a b : Word) : Bool :=
+  verify (Prefix.down a) (Prefix.down b) (Finite.exceptional a b) t (k+1)
+    (advance (Prefix.down a) (Prefix.down b) k (Signed.start k a b))
+
+theorem safe {n : Nat} {p : Word × Int} (h : sound n p = true) :
+    Good n p.1 ∧ 0 ≤ p.2 := by
+  unfold sound at h
+  split at h
+  · next x y l he =>
+      rw [decide_eq_true_eq] at h
+      exact ⟨⟨x,y,l,he,h.1,h.2.1,h.2.2.1⟩,h.2.2.2⟩
+  · contradiction
+
+theorem future (a b : Word) (f : Bool) (t n : Nat) (v : Vector)
+    (h : verify a b f t n v = true) (j : Nat) :
+    sign f (n+j) (total a b j n v) = true := by
+  induction t generalizing j n v with
+  | zero =>
+    simp only [verify,Bool.and_eq_true,Bool.or_eq_true,Bool.not_eq_true',
+      List.all_eq_true,decide_eq_true_eq] at h
+    have hp := propagate a b n v (fun p hp => safe (h.1.2 p hp)) h.2 j
+    have he : (f && n+j == 6) = false := by
+      rcases h.1.1 with hf|ht
+      · simp [hf]
+      · simp [show n+j ≠ 6 by omega]
+    simp [sign,he,hp]
+  | succ t ih =>
+    rw [verify,Bool.and_eq_true] at h
+    cases j with
+    | zero => simpa [total,paths] using h.1
+    | succ j =>
+      have ht := ih _ _ h.2 j
+      rwa [move,show n+1+j = n+(j+1) by omega] at ht
+
+theorem certified {k t : Nat} {a b : Word} (ha : a ∈ Finite.orders k) (hb : b ∈ Finite.orders k)
+    (hk : 2 ≤ k) (ht : test k t a b = true) (d : Nat) (hd : 0 < d) :
+    sign (Finite.exceptional a b) (k+d)
+      ((Finite.wins k d a b : Int) - Finite.wins k d b a) = true := by
+  cases d with
+  | zero => omega
+  | succ d =>
+    unfold test at ht
+    have he := future _ _ _ _ _ _ ht d
+    rwa [move,← Signed.difference ha hb hk,show k+1+d = k+(d+1) by omega] at he
+
+end Penney.Horizon
+end
+
+section
+
+/-! The four positive cases at length three, up to complementation. -/
+namespace Penney.Three
+open Penney.Finite
+
+set_option maxHeartbeats 35000000
+set_option maxRecDepth 10000
+
+theorem first : Horizon.test 3 1 [1,2,3] [2,1,3] = true := by decide +kernel
+theorem second : Horizon.test 3 2 [1,2,3] [3,1,2] = true := by decide +kernel
+theorem third : Horizon.test 3 6 [1,3,2] [2,1,3] = true := by decide +kernel
+theorem fourth : Horizon.test 3 5 [2,1,3] [3,2,1] = true := by decide +kernel
+
+def cases3 : List (Word × Word) :=
+  [([1,2,3],[2,1,3]),([1,2,3],[3,1,2]),([1,3,2],[2,1,3]),([2,1,3],[3,2,1])]
+
+theorem classify : (orders 3).all (fun a => (orders 3).all fun b =>
+    !(decide (load 3 b a < load 3 a b)) ||
+      (cases3.contains (a,b) || cases3.contains (Complement.flip 3 a,Complement.flip 3 b))) = true := by
+  decide +kernel
+
+theorem witness {a b : Word} (hc : (a,b) ∈ cases3) :
+    exceptional a b = false ∧ ∃ t, Horizon.test 3 t a b = true := by
+  simp [cases3] at hc
+  rcases hc with ⟨rfl,rfl⟩|⟨rfl,rfl⟩|⟨rfl,rfl⟩|⟨rfl,rfl⟩
+  · exact ⟨by decide,1,first⟩
+  · exact ⟨by decide,2,second⟩
+  · exact ⟨by decide,6,third⟩
+  · exact ⟨by decide,5,fourth⟩
+
+theorem representative {a b : Word} (ha : a ∈ orders 3) (hb : b ∈ orders 3)
+    (hc : (a,b) ∈ cases3) (d : Nat) (hd : 0 < d) :
+    wins 3 d b a < wins 3 d a b := by
+  obtain ⟨he,t,ht⟩ := witness hc
+  have h := Horizon.certified ha hb (by decide) ht d hd
+  simp [Horizon.sign,he] at h
+  omega
+
+theorem all_offsets {a b : Word} (ha : a ∈ orders 3) (hb : b ∈ orders 3)
+    (hl : load 3 b a < load 3 a b) (d : Nat) (hd : 0 < d) :
+    wins 3 d b a < wins 3 d a b := by
+  have h := List.all_eq_true.mp (List.all_eq_true.mp classify a ha) b hb
+  simp [hl] at h
+  rcases h with he|he
+  · exact representative ha hb he d hd
+  · have hf := representative (Complement.valid ha) (Complement.valid hb) he d hd
+    rwa [Complement.wins_at_every_time hb ha,Complement.wins_at_every_time ha hb] at hf
+
+theorem early_four_a : Horizon.test 4 1 [1,2,3,4] [1,4,2,3] = true := by decide +kernel
+theorem early_four_b : Horizon.test 4 2 [1,2,3,4] [2,1,3,4] = true := by decide +kernel
+
+end Penney.Three
+end
+
+section
+
+/-! The full statement at three and at all lengths above five. -/
+namespace Penney.Process
+open Penney.Finite
+
+theorem all_offsets {k : ℕ} {a b : Word} (hk : k = 3 ∨ 6 ≤ k) (ha : a ∈ orders k)
+    (hb : b ∈ orders k) (hne : a ≠ b) (hl : load k b a < load k a b)
+    (d : ℕ) (hd : 0 < d) : wins k d b a < wins k d a b := by
+  rcases hk with rfl|hk
+  · exact Three.all_offsets ha hb hl d hd
+  · exact Six.all_offsets hk ha hb hne hl d hd
+
+open MeasureTheory Penney.Finite Penney.Race Penney.Totals Penney.Shift
+variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} {μ : Measure ℝ}
+  [IsProbabilityMeasure μ] {X : Ω → ℕ → ℝ}
+
+theorem criterion (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : k = 3 ∨ 6 ≤ k)
+    {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    (∀ d, 0 < d → 0 < advantage P X k a b d) ↔ load k b a < load k a b := by
+  constructor
+  · exact fun h => (Race.necessary hn hi ha hb hne h).1
+  · exact fun hl d hd => (strict_iff hn hi _ _ _ _).mpr (all_offsets hk ha hb hne hl d hd)
+
+theorem rotation (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : k = 3 ∨ 6 ≤ k)
+    {a : Word} (ha : a ∈ orders k) :
+    ∀ d, 0 < d → 0 < advantage P X k a (rotate a) d :=
+  (criterion hn hi hk ha (rotation_reply ha (by omega)).1 (not_rotation ha (by omega))).mpr
+    (rotation_advantage ha (by omega))
+
+theorem total_sign [IsProbabilityMeasure P] (hn : ∀ x, μ {x} = 0) (hi : iid P μ X)
+    {k : ℕ} (hk : k = 3 ∨ 6 ≤ k) {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hne : a ≠ b) :
+    (load k b a < load k a b → 1/2 < p P X k a b) ∧
+    (load k a b < load k b a → p P X k a b < 1/2) := by
+  rw [p,win_probability hn hi]
+  constructor
+  · exact fun hl => load_to_total (by omega) ha hb hne hl
+      (fun d hd => (all_offsets hk ha hb hne hl d (by omega)).le)
+  · intro hl
+    have h := load_to_total (by omega) hb ha hne.symm hl
+      (fun d hd => (all_offsets hk hb ha hne.symm hl d (by omega)).le)
+    linarith [exhaustive (by omega) ha hb hne]
+
+end Penney.Process
+end
+
+section
+
 namespace Penney
 
 theorem firstDifference (n a b : ℤ) : (n - b) - (n - a) = a - b := by omega

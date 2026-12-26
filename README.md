@@ -39,6 +39,12 @@ main theorems end to end. Some results postdate the initial Lean archive.
   SixShape shows that a large shift-two contribution forces a monotone
   opening at length six. Six proves the full time criterion, rotation
   corollary and total signs from length six onwards, with no case table.
+* Prefix, Branch and Signed identify zero-based prefix paths with actual
+  one-based first-winner orders at every length and offset. Grouped proves
+  that consolidating equal prefix weights preserves all future totals.
+  Horizon and Three verify the four length-three representatives in the
+  kernel. Process proves Theorem 3 at length three and at all lengths
+  at least six. Lengths four and five are still incomplete.
 * Blocks and TimeLaw prove independence for two standardized blocks of
   uniform finite orders, the first-hit decomposition, and both survival
   estimates, using Survival for the prefix ratio.

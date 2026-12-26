@@ -637,6 +637,136 @@ end Penney.Six
 end
 
 section
+namespace Penney.Prefix
+open Penney.Finite Penney.FirstHit Penney.Blocks Penney.Shift
+def down (a : Word) := a.map (fun x => x-1)
+def state (k : Nat) (w : Word) := down (w.take (k-1))
+theorem up {k : Nat} {a : Word} (ha : a ∈ orders k) : (down a).map Nat.succ = a := by sorry
+theorem up_state {n : Nat} {w : Word} (hw : w ∈ orders n) (k : Nat) : (state k w).map Nat.succ = w.take (k-1) := by sorry
+theorem below_count (s : Word) (r : Nat) : s.countP (fun x => x < r) = Propagation.below r s := by sorry
+theorem new_order (s : Word) (r : Nat) : st (prepend (s.map Nat.succ) (r+1)) = (Propagation.window s r).map Nat.succ := by sorry
+theorem allowed_iff {k n : Nat} {a b w : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hw : w ∈ orders n) (hk : 1 ≤ k) (r : Nat) : Propagation.allowed (down a) (down b) (state k w) r = true ↔ window (prepend w (r+1)) k 0 ≠ a ∧ window (prepend w (r+1)) k 0 ≠ b := by sorry
+theorem state_next {k n : Nat} {w : Word} (hw : w ∈ orders n) (hk : 2 ≤ k) (hn : k ≤ n) (r : Nat) : state k (prepend w (r+1)) = Propagation.next (state k w) r := by sorry
+theorem later (w : Word) (r k i : Nat) : window (prepend w (r+1)) k (i+1) = window w k i := by sorry
+end Penney.Prefix
+end
+
+section
+namespace Penney.Branch
+open Penney.Finite Penney.FirstHit Penney.Blocks Penney.Prefix
+def children (k d : Nat) (a b w : Word) : List Word :=
+  (((List.range (k+d+1)).filter (Propagation.allowed (down a) (down b) (state k w))).map
+    (fun r => prepend w (r+1)))
+theorem unique (k d : Nat) (a b : Word) : ((winnerOrders k d a b).flatMap (children k d a b)).Nodup := by sorry
+theorem nonempty_suffix {k d : Nat} {a b w : Word} (hw : w ∈ winnerOrders k d a b) : w ∈ orders (k+d) := by sorry
+theorem enumerate {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hk : 1 ≤ k) (d : Nat) : (winnerOrders k (d+1) a b).Perm ((winnerOrders k d a b).flatMap (children k d a b)) := by sorry
+theorem sum_children {α : Type} (l : List α) (g : α → List Word) (f : Word → Nat) : ((l.flatMap g).map f).sum = (l.map (fun x => ((g x).map f).sum)).sum := by sorry
+def mass (k d t : Nat) (a b : Word) (w : Word) : Nat :=
+  Propagation.paths (down a) (down b) t (k+d) (state k w)
+theorem first_hits {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hk : 2 ≤ k) (d t : Nat) : wins k (d+t) a b = ((winnerOrders k d a b).map (mass k d t a b)).sum := by sorry
+end Penney.Branch
+end
+
+section
+namespace Penney.Signed
+open Penney.Finite Penney.FirstHit Penney.Prefix Penney.Branch
+def start (k : Nat) (a b : Word) : Propagation.Vector :=
+  [(state k b,1),(state k a,-1)]
+theorem singleton {k : Nat} {b : Word} (hb : b ∈ orders k) (a : Word) : (winnerOrders k 0 a b).Perm [b] := by sorry
+theorem from_start {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hk : 2 ≤ k) (d : Nat) : wins k d a b = Propagation.paths (down a) (down b) d k (state k b) := by sorry
+theorem symmetry (a b : Word) (t n : Nat) (s : Word) : Propagation.paths a b t n s = Propagation.paths b a t n s := by sorry
+theorem difference {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hk : 2 ≤ k) (d : Nat) : (wins k d a b : Int) - wins k d b a = Propagation.total (down a) (down b) d k (start k a b) := by sorry
+theorem all_times {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hk : 2 ≤ k) (d : Nat) : (wins k d a b : Int) - wins k d b a = ((Propagation.layers (down a) (down b) d k (start k a b)).map Prod.snd).sum := by sorry
+end Penney.Signed
+end
+
+section
+namespace Penney.Grouped
+open Penney.Propagation
+def push (p : Word × Int) : Vector → Vector
+  | [] => [p]
+  | q :: v => if p.1 = q.1 then (p.1,p.2+q.2) :: v else p :: q :: v
+def bit (i : Nat) (p : Word × Int) : Bool := (p.1.getD (i/4) 0).testBit (i%4)
+def radix : Nat → Vector → Vector
+  | 0, v => v
+  | _+1, [] => []
+  | _+1, [p] => [p]
+  | i+1, p::q::v =>
+    radix i ((p::q::v).filter (bit i)) ++ radix i ((p::q::v).filter (fun t => !(bit i t)))
+theorem radix_perm (i : Nat) (v : Vector) : (radix i v).Perm v := by sorry
+def compress (v : Vector) : Vector :=
+  (((radix (4*(v.headD ([],0)).1.length) v).foldr push []).filter fun p => p.2 != 0)
+def advance (a b : Word) (n : Nat) (v : Vector) : Vector := compress (step a b n v)
+theorem reorder {l m : List Int} (h : l.Perm m) : l.sum = m.sum := by sorry
+theorem push_preserves (a b : Word) (t n : Nat) (p : Word × Int) (v : Vector) : total a b t n (push p v) = total a b t n (p :: v) := by sorry
+theorem pack (a b : Word) (t n : Nat) (v : Vector) : total a b t n (v.foldr push []) = total a b t n v := by sorry
+theorem zeros (a b : Word) (t n : Nat) (v : Vector) : total a b t n (v.filter (fun p => p.2 != 0)) = total a b t n v := by sorry
+theorem compressed (a b : Word) (t n : Nat) (v : Vector) : total a b t n (compress v) = total a b t n v := by sorry
+theorem move (a b : Word) (t n : Nat) (v : Vector) : total a b t (n+1) (advance a b n v) = total a b (t+1) n v := by sorry
+def reach (a b : Word) : Nat → Nat → Vector → Vector
+  | 0, _, v => v
+  | d+1, n, v => reach a b d (n+1) (advance a b n v)
+theorem reach_total (a b : Word) (t d n : Nat) (v : Vector) : total a b t (n+d) (reach a b d n v) = total a b (d+t) n v := by sorry
+def layer (k d : Nat) (a b : Word) :=
+  reach (Prefix.down a) (Prefix.down b) d k (Signed.start k a b)
+theorem all_times {k : Nat} {a b : Word} (ha : a ∈ Finite.orders k) (hb : b ∈ Finite.orders k) (hk : 2 ≤ k) (d t : Nat) : (Finite.wins k (d+t) a b : Int) - Finite.wins k (d+t) b a = total (Prefix.down a) (Prefix.down b) t (k+d) (layer k d a b) := by sorry
+theorem forever {k d : Nat} {a b : Word} (ha : a ∈ Finite.orders k) (hb : b ∈ Finite.orders k) (hk : 2 ≤ k) (hg : ∀ p ∈ layer k d a b, Good (k+d) p.1 ∧ 0 ≤ p.2) (hp : 0 < ((layer k d a b).map Prod.snd).sum) (j : Nat) (hj : d ≤ j) : Finite.wins k j b a < Finite.wins k j a b := by sorry
+end Penney.Grouped
+end
+
+section
+namespace Penney.Horizon
+open Penney.Propagation Penney.Grouped
+def sound (n : Nat) (p : Word × Int) : Bool :=
+  match p.1 with
+  | x :: y :: _ => decide (x < n ∧ y < n ∧ x ≠ y ∧ 0 ≤ p.2)
+  | _ => false
+def sign (f : Bool) (n : Nat) (m : Int) : Bool :=
+  if f && n == 6 then m == 0 else decide (0 < m)
+def verify (a b : Word) (f : Bool) : Nat → Nat → Vector → Bool
+  | 0, n, v => (!f || decide (6 < n)) && v.all (sound n) && decide (0 < (v.map Prod.snd).sum)
+  | t+1, n, v => sign f n (v.map Prod.snd).sum && verify a b f t (n+1) (advance a b n v)
+def test (k t : Nat) (a b : Word) : Bool :=
+  verify (Prefix.down a) (Prefix.down b) (Finite.exceptional a b) t (k+1)
+    (advance (Prefix.down a) (Prefix.down b) k (Signed.start k a b))
+theorem safe {n : Nat} {p : Word × Int} (h : sound n p = true) : Good n p.1 ∧ 0 ≤ p.2 := by sorry
+theorem future (a b : Word) (f : Bool) (t n : Nat) (v : Vector) (h : verify a b f t n v = true) (j : Nat) : sign f (n+j) (total a b j n v) = true := by sorry
+theorem certified {k t : Nat} {a b : Word} (ha : a ∈ Finite.orders k) (hb : b ∈ Finite.orders k) (hk : 2 ≤ k) (ht : test k t a b = true) (d : Nat) (hd : 0 < d) : sign (Finite.exceptional a b) (k+d) ((Finite.wins k d a b : Int) - Finite.wins k d b a) = true := by sorry
+end Penney.Horizon
+end
+
+section
+namespace Penney.Three
+open Penney.Finite
+theorem first : Horizon.test 3 1 [1,2,3] [2,1,3] = true := by sorry
+theorem second : Horizon.test 3 2 [1,2,3] [3,1,2] = true := by sorry
+theorem third : Horizon.test 3 6 [1,3,2] [2,1,3] = true := by sorry
+theorem fourth : Horizon.test 3 5 [2,1,3] [3,2,1] = true := by sorry
+def cases3 : List (Word × Word) :=
+  [([1,2,3],[2,1,3]),([1,2,3],[3,1,2]),([1,3,2],[2,1,3]),([2,1,3],[3,2,1])]
+theorem classify : (orders 3).all (fun a => (orders 3).all fun b => !(decide (load 3 b a < load 3 a b)) || (cases3.contains (a,b) || cases3.contains (Complement.flip 3 a,Complement.flip 3 b))) = true := by sorry
+theorem witness {a b : Word} (hc : (a,b) ∈ cases3) : exceptional a b = false ∧ ∃ t, Horizon.test 3 t a b = true := by sorry
+theorem representative {a b : Word} (ha : a ∈ orders 3) (hb : b ∈ orders 3) (hc : (a,b) ∈ cases3) (d : Nat) (hd : 0 < d) : wins 3 d b a < wins 3 d a b := by sorry
+theorem all_offsets {a b : Word} (ha : a ∈ orders 3) (hb : b ∈ orders 3) (hl : load 3 b a < load 3 a b) (d : Nat) (hd : 0 < d) : wins 3 d b a < wins 3 d a b := by sorry
+theorem early_four_a : Horizon.test 4 1 [1,2,3,4] [1,4,2,3] = true := by sorry
+theorem early_four_b : Horizon.test 4 2 [1,2,3,4] [2,1,3,4] = true := by sorry
+end Penney.Three
+end
+
+section
+namespace Penney.Process
+open Penney.Finite
+theorem all_offsets {k : ℕ} {a b : Word} (hk : k = 3 ∨ 6 ≤ k) (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) (hl : load k b a < load k a b) (d : ℕ) (hd : 0 < d) : wins k d b a < wins k d a b := by sorry
+open MeasureTheory Penney.Finite Penney.Race Penney.Totals Penney.Shift
+variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} {μ : Measure ℝ}
+  [IsProbabilityMeasure μ] {X : Ω → ℕ → ℝ}
+theorem criterion (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : k = 3 ∨ 6 ≤ k) {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) : (∀ d, 0 < d → 0 < advantage P X k a b d) ↔ load k b a < load k a b := by sorry
+theorem rotation (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : k = 3 ∨ 6 ≤ k) {a : Word} (ha : a ∈ orders k) : ∀ d, 0 < d → 0 < advantage P X k a (rotate a) d := by sorry
+theorem total_sign [IsProbabilityMeasure P] (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : k = 3 ∨ 6 ≤ k) {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) : (load k b a < load k a b → 1/2 < p P X k a b) ∧ (load k a b < load k b a → p P X k a b < 1/2) := by sorry
+end Penney.Process
+end
+
+section
 namespace Penney
 theorem firstDifference (n a b : ℤ) : (n - b) - (n - a) = a - b := by sorry
 end Penney
