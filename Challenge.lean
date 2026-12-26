@@ -13,6 +13,8 @@ public import Mathlib.MeasureTheory.Measure.Prod
 public import Mathlib.MeasureTheory.Constructions.BorelSpace.Basic
 public import Mathlib.Data.Fin.Tuple.Sort
 public import Mathlib.Data.Fintype.Perm
+public import Mathlib.Data.Finset.Powerset
+public import Mathlib.Data.Finset.Card
 
 @[expose] public section
 section
@@ -720,6 +722,106 @@ theorem compare_replies {P : Measure Ω} [IsProbabilityMeasure P]
       0 < Totals.weight k a b * Totals.weight k c a -
         Totals.weight k a c * Totals.weight k b a := by sorry
 end Penney.Race
+end
+
+section
+namespace Penney.Overlap
+open Penney.Finite Penney.FirstHit Penney.Blocks Penney.Shift
+def rows (k d : ℕ) (u v : Word) : Finset Word :=
+  (orders (k+d)).toFinset.filter fun w => window w k 0 = u ∧ window w k d = v
+def N (k d : ℕ) (u v : Word) := (rows k d u v).card
+def L (d : ℕ) (w : Word) := w.take d
+def M (k d : ℕ) (w : Word) := (w.drop d).take (k-d)
+def R (k : ℕ) (w : Word) := w.drop k
+theorem join_words {k d : ℕ} (hd : d ≤ k) (w : Word) :
+    L d w ++ M k d w ++ R k w = w := by sorry
+theorem parts {k d : ℕ} {u v w : Word} (hd : d ≤ k) (hw : w ∈ rows k d u v) :
+    (L d w).length = d ∧ (M k d w).length = k-d ∧ (R k w).length = d ∧
+    (L d w ++ M k d w ++ R k w).Perm (List.range' 1 (k+d)) ∧
+    st (L d w ++ M k d w) = u ∧ st (M k d w ++ R k w) = v := by sorry
+theorem std_at {w : Word} {i : ℕ} (hi : i < w.length) :
+    (st w)[i]! = w.countP (fun t => t < w[i]) + 1 := by sorry
+theorem glue {l m r : Word} {n i : ℕ} (h : (l ++ m ++ r).Perm (List.range' 1 n))
+    (hi : i < m.length) :
+    m[i]! + (st m)[i]! = (st (l ++ m))[l.length+i]! + (st (m ++ r))[i]! := by sorry
+theorem shared {k d : ℕ} {u v w : Word} (hd : d ≤ k) (hw : w ∈ rows k d u v) :
+    st (M k d w) = window u (k-d) d ∧ window u (k-d) d = window v (k-d) 0 := by sorry
+theorem common_rank {k d i : ℕ} {u v w : Word} (hd : d ≤ k) (hw : w ∈ rows k d u v)
+    (hi : i < k-d) :
+    (M k d w)[i]! + (window u (k-d) d)[i]! = u[d+i]! + v[i]! := by sorry
+theorem fixed_middle {k d : ℕ} {u v w z : Word} (hd : d ≤ k)
+    (hw : w ∈ rows k d u v) (hz : z ∈ rows k d u v) : M k d w = M k d z := by sorry
+theorem recover {s t : Word} (hp : s.Perm t) (hs : st s = st t) : s = t := by sorry
+theorem exposed {k d : ℕ} {u v w z : Word} (hd : d ≤ k)
+    (hw : w ∈ rows k d u v) (hz : z ∈ rows k d u v) :
+    (L d w ++ R k w).Perm (L d z ++ R k z) := by sorry
+theorem distinct {k d : ℕ} {u v w : Word} (hd : d ≤ k)
+    (hw : w ∈ rows k d u v) : (L d w ++ R k w).Nodup := by sorry
+theorem same_set {l r : Word} (hl : l.Nodup) (hr : r.Nodup) (he : l.toFinset = r.toFinset) :
+    l.Perm r := by sorry
+theorem determined {k d : ℕ} {u v w z : Word} (hd : d ≤ k)
+    (hw : w ∈ rows k d u v) (hz : z ∈ rows k d u v)
+    (hc : (L d w).toFinset = (L d z).toFinset ∨ (R k w).toFinset = (R k z).toFinset) :
+    w = z := by sorry
+theorem coincident {k d : ℕ} {u v w z : Word} (hd : d ≤ k)
+    (hw : w ∈ rows k d u v) (hz : z ∈ rows k d u v)
+    (hc : (L d w).toFinset = (R k z).toFinset) :
+    ∀ i < k-d, u[d+i]! = v[i]! := by sorry
+theorem choices {k d : ℕ} {u v w : Word} (hd : d ≤ k) (hw : w ∈ rows k d u v) :
+    ∃ B : Finset (Finset Nat), B.card = (2*d).choose d ∧
+      ∀ z ∈ rows k d u v, (L d z).toFinset ∈ B ∧ (R k z).toFinset ∈ B := by sorry
+theorem central {k d : ℕ} (hd : d ≤ k) (u v : Word) : N k d u v ≤ (2*d).choose d := by sorry
+theorem half {k d : ℕ} {u v : Word} (hd : d ≤ k)
+    (hdiff : ∃ i < k-d, u[d+i]! ≠ v[i]!) :
+    2 * N k d u v ≤ (2*d).choose d := by sorry
+theorem different_sets {k d : ℕ} {u v : Word} (hd : d ≤ k)
+    (hu : u ∈ orders k) (hv : v ∈ orders k)
+    (hne : (u.take d).toFinset ≠ (v.drop (k-d)).toFinset) :
+    2 * N k d u v ≤ (2*d).choose d := by sorry
+theorem self_half {k d : ℕ} {u : Word} (hu : u ∈ orders k) (hd : 1 ≤ d) (hk : d < k) :
+    2 * N k d u u ≤ (2*d).choose d := by sorry
+theorem rotation_half {k d : ℕ} {u : Word} (hu : u ∈ orders k) (hd : 1 ≤ d) (hk : d+1 < k) :
+    2 * N k d u (rotate u) ≤ (2*d).choose d := by sorry
+theorem incompatible {k d : ℕ} {u v : Word} (hd : d ≤ k)
+    (hne : window u (k-d) d ≠ window v (k-d) 0) : N k d u v = 0 := by sorry
+theorem one_step_overlap (k : ℕ) (u v : Word) : N k 1 u v = overlap k u v := by sorry
+theorem load_bound {k d : ℕ} {u : Word} (hu : u ∈ orders k) (v : Word)
+    (hd : 1 ≤ d) (hk : d < k) :
+    2 * (N k d u u + N k d v u) ≤ 3 * (2*d).choose d := by sorry
+theorem rotation_bound {k d : ℕ} {a : Word} (ha : a ∈ orders k)
+    (hd : 1 ≤ d) (hk : d+1 < k) :
+    N k d (rotate a) (rotate a) + N k d a (rotate a) ≤ (2*d).choose d := by sorry
+end Penney.Overlap
+end
+
+section
+namespace Penney.Short
+open Penney.Finite Penney.Shift Penney.Overlap
+def up (w : Word) (i : ℕ) := w[i]! < w[i+1]!
+theorem window_up {w : Word} {i m d : ℕ} (h : d+m ≤ w.length) (hi : i+1 < m) :
+    up (window w m d) i ↔ up w (d+i) := by sorry
+theorem trail {k d : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (h : 0 < N k d a b) (i : ℕ) (hi : i+1 < k-d) : up a (d+i) ↔ up b i := by sorry
+theorem same_direction {k : ℕ} {w : Word} (hw : w ∈ orders k) (sig : Prop)
+    (h : ∀ i, i+1 < k → (up w i ↔ sig)) : w.Pairwise (fun x y => x < y ↔ sig) := by sorry
+theorem equal_orders {k : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (sig : Prop) (h : ∀ i, i+1 < k → (up a i ↔ sig))
+    (g : ∀ i, i+1 < k → (up b i ↔ sig)) : a = b := by sorry
+theorem exclude {k d : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hne : a ≠ b) (hd : 1 ≤ d) (hk : 2*d+1 ≤ k) (hload : load k b a < load k a b) :
+    N k d a b = 0 ∨ N k d b b = 0 := by sorry
+theorem short_rotation {k d : ℕ} {a : Word} (ha : a ∈ orders k)
+    (hd : 1 ≤ d) (hk : 2*d+1 ≤ k) :
+    2 * (N k d a (rotate a) + N k d (rotate a) (rotate a)) ≤ (2*d).choose d := by sorry
+theorem short_load {k d : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hne : a ≠ b) (hd : 1 ≤ d) (hk : 2*d+1 ≤ k) (hload : load k b a < load k a b) :
+    N k d a b + N k d b b ≤ (2*d).choose d := by sorry
+theorem lemma_five {k d : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hne : a ≠ b) (hd : 1 ≤ d) :
+    (load k b a < load k a b → 2*d+1 ≤ k → N k d a b = 0 ∨ N k d b b = 0) ∧
+    (d < k-1 → N k d a (rotate a) + N k d (rotate a) (rotate a) ≤ (2*d).choose d) ∧
+    (2*d+1 ≤ k → 2 * (N k d a (rotate a) + N k d (rotate a) (rotate a)) ≤ (2*d).choose d) := by sorry
+end Penney.Short
 end
 
 section

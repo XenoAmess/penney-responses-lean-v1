@@ -23,6 +23,10 @@ main theorems end to end. Some results postdate the initial Lean archive.
   are precisely the insertions. Rotation is the unique double overlap.
   The shift-one load advantage and the first strict inequality for rotation
   hold for all lengths at least three.
+* Overlap reconstructs the shared global ranks at arbitrary shifts.
+  Encoding the exclusive ranks as subsets proves the central binomial and
+  half bounds. Short.lemma_five proves the three conclusions of Lemma 5
+  without using the exact product over the gaps.
 * Blocks and TimeLaw prove independence for two standardized blocks of
   uniform finite orders, the first-hit decomposition, and both survival
   estimates, using Survival for the prefix ratio.
@@ -36,7 +40,7 @@ main theorems end to end. Some results postdate the initial Lean archive.
   Comparison and Opening prove inequalities on normalized weights and
   extremum selection under explicit hypotheses.
 
-Still missing are the general overlap classifications,
+Still missing are the exact gap product, the classification in Lemma 4,
 all uniform error estimates, the small-length certificates as a whole and
 their integration into the main theorems. In particular the statements about
 an abstract ordered field do not by themselves instantiate a race.

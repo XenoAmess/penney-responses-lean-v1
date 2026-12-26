@@ -13,6 +13,8 @@ public import Mathlib.MeasureTheory.Measure.Prod
 public import Mathlib.MeasureTheory.Constructions.BorelSpace.Basic
 public import Mathlib.Data.Fin.Tuple.Sort
 public import Mathlib.Data.Fintype.Perm
+public import Mathlib.Data.Finset.Powerset
+public import Mathlib.Data.Finset.Card
 
 @[expose] public section
 section
@@ -2509,6 +2511,442 @@ theorem compare_replies {P : Measure Ω} [IsProbabilityMeasure P]
   exact Totals.compare_games hk ha hb hab ha hc hac
 
 end Penney.Race
+end
+
+section
+
+/-! At any shift, the shared global ranks are forced. The exclusive ranks
+can therefore be counted in a fixed set of size twice the shift. -/
+namespace Penney.Overlap
+open Penney.Finite Penney.FirstHit Penney.Blocks Penney.Shift
+
+def rows (k d : ℕ) (u v : Word) : Finset Word :=
+  (orders (k+d)).toFinset.filter fun w => window w k 0 = u ∧ window w k d = v
+
+def N (k d : ℕ) (u v : Word) := (rows k d u v).card
+def L (d : ℕ) (w : Word) := w.take d
+def M (k d : ℕ) (w : Word) := (w.drop d).take (k-d)
+def R (k : ℕ) (w : Word) := w.drop k
+
+theorem join_words {k d : ℕ} (hd : d ≤ k) (w : Word) :
+    L d w ++ M k d w ++ R k w = w := by
+  have he := List.take_append_drop d (w.take k)
+  rw [List.take_take,Nat.min_eq_left hd] at he
+  rw [L,M,R,← List.drop_take,he,List.take_append_drop]
+
+theorem parts {k d : ℕ} {u v w : Word} (hd : d ≤ k) (hw : w ∈ rows k d u v) :
+    (L d w).length = d ∧ (M k d w).length = k-d ∧ (R k w).length = d ∧
+    (L d w ++ M k d w ++ R k w).Perm (List.range' 1 (k+d)) ∧
+    st (L d w ++ M k d w) = u ∧ st (M k d w ++ R k w) = v := by
+  obtain ⟨hp,h₁,h₂⟩ := Finset.mem_filter.mp hw
+  have h := mem_orders.mp (List.mem_toFinset.mp hp)
+  have hl : w.length = k+d := by simpa using h.length_eq
+  rw [join_words hd]
+  refine ⟨?_,?_,?_,h,?_,?_⟩
+  · simp [L,hl]
+  · simp [M,hl]
+  · simp [R,hl]
+  · rw [L,M,← List.drop_take]
+    have he := List.take_append_drop d (w.take k)
+    rw [List.take_take,Nat.min_eq_left hd] at he
+    rw [he]
+    exact h₁
+  · have he := List.take_append_drop (k-d) (w.drop d)
+    rw [List.drop_drop, Nat.add_sub_of_le hd] at he
+    rw [M,R,he]
+    rw [window,List.take_of_length_le (by rw [List.length_drop,hl];omega)] at h₂
+    exact h₂
+
+theorem std_at {w : Word} {i : ℕ} (hi : i < w.length) :
+    (st w)[i]! = w.countP (fun t => t < w[i]) + 1 := by
+  rw [val_at (by simpa [st] using hi : i < (st w).length)]
+  unfold st
+  erw [List.getElem_map]
+
+theorem glue {l m r : Word} {n i : ℕ} (h : (l ++ m ++ r).Perm (List.range' 1 n))
+    (hi : i < m.length) :
+    m[i]! + (st m)[i]! = (st (l ++ m))[l.length+i]! + (st (m ++ r))[i]! := by
+  have he := count_smaller h (show m[i] ∈ l ++ m ++ r from
+    List.mem_append_left _ (List.mem_append_right _ (List.getElem_mem hi)))
+  rw [val_at hi, std_at hi, std_at (by simp; omega), std_at (by simp; omega),
+      List.getElem_append_left hi, List.getElem_append_right (by omega : l.length ≤ l.length+i)]
+  simp only [List.countP_append, Nat.add_sub_cancel_left] at he ⊢
+  omega
+
+theorem shared {k d : ℕ} {u v w : Word} (hd : d ≤ k) (hw : w ∈ rows k d u v) :
+    st (M k d w) = window u (k-d) d ∧ window u (k-d) d = window v (k-d) 0 := by
+  obtain ⟨hl,hm,_,_,hu,hv⟩ := parts hd hw
+  have he : (L d w ++ M k d w).drop d = M k d w := by
+    simpa only [hl] using (List.drop_left (l₁ := L d w) (l₂ := M k d w))
+  have ht : (M k d w ++ R k w).take (k-d) = M k d w := by
+    simpa only [hm] using (List.take_left (l₁ := M k d w) (l₂ := R k w))
+  rw [← hu,← hv,window_st,window_st,window,window,he, List.drop_zero,ht,
+    List.take_of_length_le hm.le]
+  exact ⟨rfl,rfl⟩
+
+theorem common_rank {k d i : ℕ} {u v w : Word} (hd : d ≤ k) (hw : w ∈ rows k d u v)
+    (hi : i < k-d) :
+    (M k d w)[i]! + (window u (k-d) d)[i]! = u[d+i]! + v[i]! := by
+  obtain ⟨hl,hm,_,hp,hu,hv⟩ := parts hd hw
+  have he := glue hp (by omega : i < (M k d w).length)
+  rw [hl,hu,hv,(shared hd hw).1] at he
+  exact he
+
+theorem fixed_middle {k d : ℕ} {u v w z : Word} (hd : d ≤ k)
+    (hw : w ∈ rows k d u v) (hz : z ∈ rows k d u v) : M k d w = M k d z := by
+  have h := (parts hd hw).2.1
+  apply List.ext_getElem (h.trans (parts hd hz).2.1.symm)
+  intro i hi hj
+  rw [← val_at hi,← val_at hj]
+  have hw' := common_rank hd hw (by omega : i < k-d)
+  have hz' := common_rank hd hz (by omega : i < k-d)
+  omega
+
+theorem recover {s t : Word} (hp : s.Perm t) (hs : st s = st t) : s = t := by
+  apply List.ext_getElem hp.length_eq
+  intro i hi hj
+  obtain ⟨j,hj',he⟩ := List.getElem_of_mem (hp.mem_iff.mpr (List.getElem_mem hj))
+  have h : (st s)[i]! = (st s)[j]! := by
+    conv => lhs; rw [hs,std_at hj]
+    rw [std_at hj', he, hp.countP_eq]
+  rw [val_at (by simpa [st] using hi : i < (st s).length),
+      val_at (by simpa [st] using hj' : j < (st s).length)] at h
+  have h₁ := st_lt_iff s hi hj'
+  have h₂ := st_lt_iff s hj' hi
+  omega
+
+theorem exposed {k d : ℕ} {u v w z : Word} (hd : d ≤ k)
+    (hw : w ∈ rows k d u v) (hz : z ∈ rows k d u v) :
+    (L d w ++ R k w).Perm (L d z ++ R k z) := by
+  obtain ⟨_,_,_,h₁,_⟩ := parts hd hw
+  obtain ⟨_,_,_,h₂,_⟩ := parts hd hz
+  have he := fixed_middle hd hw hz
+  rw [List.perm_iff_count]
+  intro x
+  have hh := List.perm_iff_count.mp (h₁.trans h₂.symm) x
+  rw [he] at hh
+  simp only [List.count_append] at hh ⊢
+  omega
+
+theorem distinct {k d : ℕ} {u v w : Word} (hd : d ≤ k)
+    (hw : w ∈ rows k d u v) : (L d w ++ R k w).Nodup := by
+  obtain ⟨_,_,_,hp,_⟩ := parts hd hw
+  obtain ⟨hlm,hr,h⟩ := List.nodup_append.mp (hp.symm.nodup (List.nodup_range' 1))
+  exact List.nodup_append.mpr ⟨(List.nodup_append.mp hlm).1,hr,
+    fun x hx => h x (List.mem_append_left _ hx)⟩
+
+theorem same_set {l r : Word} (hl : l.Nodup) (hr : r.Nodup) (he : l.toFinset = r.toFinset) :
+    l.Perm r := by
+  apply (List.perm_ext_iff_of_nodup hl hr).mpr
+  intro x
+  rw [← List.mem_toFinset, ← List.mem_toFinset (l := r), he]
+
+theorem determined {k d : ℕ} {u v w z : Word} (hd : d ≤ k)
+    (hw : w ∈ rows k d u v) (hz : z ∈ rows k d u v)
+    (hc : (L d w).toFinset = (L d z).toFinset ∨ (R k w).toFinset = (R k z).toFinset) :
+    w = z := by
+  obtain ⟨_,_,_,_,hu,hv⟩ := parts hd hw
+  obtain ⟨_,_,_,_,hu',hv'⟩ := parts hd hz
+  obtain ⟨hl,hr,_⟩ := List.nodup_append.mp (distinct hd hw)
+  obtain ⟨hl',hr',_⟩ := List.nodup_append.mp (distinct hd hz)
+  have h₀ : (L d w).Perm (L d z) ∨ (R k w).Perm (R k z) :=
+    hc.imp (same_set hl hl') (same_set hr hr')
+  have hs := exposed hd hw hz
+  have he : (L d w).Perm (L d z) ∧ (R k w).Perm (R k z) := by
+    simp only [List.perm_iff_count, List.count_append] at hs h₀ ⊢
+    constructor <;> intro x <;> specialize hs x <;> rcases h₀ with h|h <;>
+      specialize h x <;> omega
+  have hm := fixed_middle hd hw hz
+  have ha := recover (he.1.append (List.Perm.of_eq hm)) (hu.trans hu'.symm)
+  have hb := recover ((List.Perm.of_eq hm).append he.2) (hv.trans hv'.symm)
+  rw [hm] at hb
+  have he' := List.append_cancel_left hb
+  exact (join_words hd w).symm.trans (by rw [ha,he',join_words hd])
+
+theorem coincident {k d : ℕ} {u v w z : Word} (hd : d ≤ k)
+    (hw : w ∈ rows k d u v) (hz : z ∈ rows k d u v)
+    (hc : (L d w).toFinset = (R k z).toFinset) :
+    ∀ i < k-d, u[d+i]! = v[i]! := by
+  obtain ⟨hl,hm,_,_,hu,_⟩ := parts hd hw
+  obtain ⟨_,_,_,_,_,hv⟩ := parts hd hz
+  have hp := same_set (List.nodup_append.mp (distinct hd hw)).1
+    (List.nodup_append.mp (distinct hd hz)).2.1 hc
+  rw [← fixed_middle hd hw hz] at hv
+  intro i hi
+  have hi' : i < (M k d w).length := by omega
+  have he : (st (L d w ++ M k d w))[(L d w).length+i]! =
+      (st (M k d w ++ R k z))[i]! := by
+    rw [std_at (by simp;omega),std_at (by simp;omega),
+        List.getElem_append_left hi',List.getElem_append_right (by omega)]
+    simp only [List.countP_append,Nat.add_sub_cancel_left,hp.countP_eq]
+    omega
+  rw [hu,hv,hl] at he
+  exact he
+
+theorem choices {k d : ℕ} {u v w : Word} (hd : d ≤ k) (hw : w ∈ rows k d u v) :
+    ∃ B : Finset (Finset Nat), B.card = (2*d).choose d ∧
+      ∀ z ∈ rows k d u v, (L d z).toFinset ∈ B ∧ (R k z).toFinset ∈ B := by
+  refine ⟨(L d w ++ R k w).toFinset.powersetCard d,?_,?_⟩
+  · obtain ⟨hl,_,hr,_⟩ := parts hd hw
+    rw [Finset.card_powersetCard,List.toFinset_card_of_nodup (distinct hd hw),
+      List.length_append,hl,hr,Nat.two_mul]
+  · intro z hz
+    obtain ⟨hl,_,hr,_⟩ := parts hd hz
+    obtain ⟨hn,hp,_⟩ := List.nodup_append.mp (distinct hd hz)
+    have he := exposed hd hz hw
+    rw [Finset.mem_powersetCard,Finset.mem_powersetCard,
+        List.toFinset_card_of_nodup hn,List.toFinset_card_of_nodup hp]
+    exact ⟨⟨fun _ h => List.mem_toFinset.mpr (he.mem_iff.mp
+        (List.mem_append_left _ (List.mem_toFinset.mp h))),hl⟩,
+      ⟨fun _ h => List.mem_toFinset.mpr (he.mem_iff.mp
+        (List.mem_append_right _ (List.mem_toFinset.mp h))),hr⟩⟩
+
+theorem central {k d : ℕ} (hd : d ≤ k) (u v : Word) : N k d u v ≤ (2*d).choose d := by
+  by_cases h : (rows k d u v).Nonempty
+  · obtain ⟨w,hw⟩ := h
+    obtain ⟨B,hc,hb⟩ := choices hd hw
+    rw [N,← hc]
+    exact Finset.card_le_card_of_injOn (fun z => (L d z).toFinset)
+      (fun z hz => (hb z hz).1) (fun _ hx _ hy he => determined hd hx hy (.inl he))
+  · simp [N,Finset.not_nonempty_iff_eq_empty.mp h]
+
+theorem half {k d : ℕ} {u v : Word} (hd : d ≤ k)
+    (hdiff : ∃ i < k-d, u[d+i]! ≠ v[i]!) :
+    2 * N k d u v ≤ (2*d).choose d := by
+  by_cases h : (rows k d u v).Nonempty
+  · obtain ⟨w,hw⟩ := h
+    obtain ⟨B,hc,hb⟩ := choices hd hw
+    let s := rows k d u v
+    let l := fun z => (L d z).toFinset
+    let r := fun z => (R k z).toFinset
+    have hl : (s.image l).card = s.card :=
+      Finset.card_image_iff.mpr fun _ hx _ hy he => determined hd hx hy (.inl he)
+    have hr : (s.image r).card = s.card :=
+      Finset.card_image_iff.mpr fun _ hx _ hy he => determined hd hx hy (.inr he)
+    have hj : Disjoint (s.image l) (s.image r) := by
+      apply Finset.disjoint_left.mpr
+      intro a ha ha'
+      obtain ⟨x,hx,rfl⟩ := Finset.mem_image.mp ha
+      obtain ⟨y,hy,he⟩ := Finset.mem_image.mp ha'
+      obtain ⟨i,hi,hn⟩ := hdiff
+      exact hn (coincident hd hx hy he.symm i hi)
+    have hs : s.image l ∪ s.image r ⊆ B := by
+      intro a ha
+      rcases Finset.mem_union.mp ha with h | h
+      · obtain ⟨x,hx,rfl⟩ := Finset.mem_image.mp h
+        exact (hb x hx).1
+      · obtain ⟨x,hx,rfl⟩ := Finset.mem_image.mp h
+        exact (hb x hx).2
+    have ht := Finset.card_le_card hs
+    rw [Finset.card_union_of_disjoint hj,hl,hr,hc,← Nat.two_mul] at ht
+    exact ht
+  · simp [N,Finset.not_nonempty_iff_eq_empty.mp h]
+
+theorem different_sets {k d : ℕ} {u v : Word} (hd : d ≤ k)
+    (hu : u ∈ orders k) (hv : v ∈ orders k)
+    (hne : (u.take d).toFinset ≠ (v.drop (k-d)).toFinset) :
+    2 * N k d u v ≤ (2*d).choose d := by
+  apply half hd
+  by_contra! he
+  have hp := (mem_orders.mp hu).trans (mem_orders.mp hv).symm
+  have hl : u.length = k := by simpa using (mem_orders.mp hu).length_eq
+  have hr : v.length = k := by simpa using (mem_orders.mp hv).length_eq
+  have hm : u.drop d = v.take (k-d) := by
+    apply List.ext_getElem
+    · simp [hl,hr]
+    · intro i hi hj
+      have hit : i < k-d := by simpa [hl] using hi
+      have h := he i hit
+      rw [val_at (by omega : d+i < u.length),val_at (by omega : i < v.length)] at h
+      rw [List.getElem_drop,List.getElem_take]
+      exact h
+  have ht : (u.take d).Perm (v.drop (k-d)) := by
+    rw [← List.take_append_drop d u,← List.take_append_drop (k-d) v,hm] at hp
+    rw [List.perm_iff_count]
+    intro x
+    have h := List.perm_iff_count.mp hp x
+    simp only [List.count_append] at h
+    omega
+  apply hne
+  ext x
+  simpa only [List.mem_toFinset] using (ht.mem_iff (a := x))
+
+theorem self_half {k d : ℕ} {u : Word} (hu : u ∈ orders k) (hd : 1 ≤ d) (hk : d < k) :
+    2 * N k d u u ≤ (2*d).choose d := by
+  have hl : u.length = k := by simpa using (mem_orders.mp hu).length_eq
+  have hn := (mem_orders.mp hu).symm.nodup (List.nodup_range' 1)
+  apply half hk.le
+  refine ⟨0,by omega,?_⟩
+  rw [val_at (by omega),val_at (by omega),Ne,hn.getElem_inj_iff]
+  omega
+
+theorem rotation_half {k d : ℕ} {u : Word} (hu : u ∈ orders k) (hd : 1 ≤ d) (hk : d+1 < k) :
+    2 * N k d u (rotate u) ≤ (2*d).choose d := by
+  have hl : u.length = k := by simpa using (mem_orders.mp hu).length_eq
+  have hn := (mem_orders.mp hu).symm.nodup (List.nodup_range' 1)
+  apply half (by omega)
+  refine ⟨1,by omega,?_⟩
+  have hr : (rotate u)[1]! = u[0]! := by
+    rw [rotate,List.getElem!_eq_getElem?_getD,List.getElem?_append_right (by simp;omega),
+      List.length_drop,show 1-(u.length-(u.length-1)) = 0 by omega, List.getElem?_take,
+      ite_eq_left (by omega),List.getElem!_eq_getElem?_getD]
+  rw [hr,val_at (by omega),val_at (by omega),Ne,hn.getElem_inj_iff]
+  omega
+
+theorem incompatible {k d : ℕ} {u v : Word} (hd : d ≤ k)
+    (hne : window u (k-d) d ≠ window v (k-d) 0) : N k d u v = 0 := by
+  by_contra h
+  obtain ⟨w,hw⟩ := Finset.card_pos.mp (Nat.pos_of_ne_zero h)
+  exact hne (shared hd hw).2
+
+theorem one_step_overlap (k : ℕ) (u v : Word) : N k 1 u v = overlap k u v := by
+  have hn : (ending k 1 v).Nodup := (nodup_orders _).filter _
+  rw [N,overlap,List.countP_eq_length_filter,← List.toFinset_card_of_nodup (hn.filter _),
+      List.toFinset_filter,ending,List.toFinset_filter,Finset.filter_filter,rows]
+  simp only [beq_iff_eq,and_comm]
+
+theorem load_bound {k d : ℕ} {u : Word} (hu : u ∈ orders k) (v : Word)
+    (hd : 1 ≤ d) (hk : d < k) :
+    2 * (N k d u u + N k d v u) ≤ 3 * (2*d).choose d := by
+  have := central hk.le v u
+  have := self_half hu hd hk
+  omega
+
+theorem rotation_bound {k d : ℕ} {a : Word} (ha : a ∈ orders k)
+    (hd : 1 ≤ d) (hk : d+1 < k) :
+    N k d (rotate a) (rotate a) + N k d a (rotate a) ≤ (2*d).choose d := by
+  have := self_half (rotation_reply ha (by omega)).1 hd (by omega)
+  have := rotation_half ha hd hk
+  omega
+
+end Penney.Overlap
+end
+
+section
+
+/-! Two simultaneous predecessors at a short shift force equal labels. -/
+namespace Penney.Short
+open Penney.Finite Penney.Shift Penney.Overlap
+
+def up (w : Word) (i : ℕ) := w[i]! < w[i+1]!
+
+theorem window_up {w : Word} {i m d : ℕ} (h : d+m ≤ w.length) (hi : i+1 < m) :
+    up (window w m d) i ↔ up w (d+i) := by
+  let t := (w.drop d).take m
+  have hl : t.length = m := by simp [t,Nat.min_eq_left (by omega : m ≤ w.length - d)]
+  have hi' : i < t.length := by omega
+  have hj' : i+1 < t.length := by omega
+  change (st t)[i]! < (st t)[i+1]! ↔ _
+  rw [val_at (by simpa [st] using hi' : i < (st t).length),
+      val_at (by simpa [st] using hj' : i+1 < (st t).length), st_lt_iff t hi' hj']
+  unfold t
+  rw [List.getElem_take,List.getElem_take,List.getElem_drop,List.getElem_drop,up,Nat.add_assoc d i 1,
+      val_at (by omega),val_at (by omega)]
+
+theorem trail {k d : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (h : 0 < N k d a b) (i : ℕ) (hi : i+1 < k-d) : up a (d+i) ↔ up b i := by
+  have hl : a.length = k := by simpa using (mem_orders.mp ha).length_eq
+  have hr : b.length = k := by simpa using (mem_orders.mp hb).length_eq
+  obtain ⟨w,hw⟩ := Finset.card_pos.mp h
+  have he := (shared (by omega : d ≤ k) hw).2
+  have hp := window_up (w := b) (d := 0) (by omega) hi
+  rw [Nat.zero_add] at hp
+  rw [← window_up (w := a) (d := d) (by omega) hi, he, hp]
+
+theorem same_direction {k : ℕ} {w : Word} (hw : w ∈ orders k) (sig : Prop)
+    (h : ∀ i, i+1 < k → (up w i ↔ sig)) : w.Pairwise (fun x y => x < y ↔ sig) := by
+  have hl : w.length = k := by simpa using (mem_orders.mp hw).length_eq
+  have hp : ∀ i j, j < k → i < j → (w[i]! < w[j]! ↔ sig) := by
+    intro i j
+    induction j with
+    | zero => omega
+    | succ j ih =>
+      intro hj hij
+      have hq := h j hj
+      unfold up at hq
+      by_cases he : i = j
+      · subst i; exact hq
+      have hr := ih (by omega) (by omega)
+      by_cases hs : sig <;> simp [hs] at hq hr ⊢ <;> omega
+  apply List.pairwise_iff_getElem.mpr
+  intro i j hi hj hij
+  rw [← val_at hi,← val_at hj]
+  exact hp i j (by omega) hij
+
+theorem equal_orders {k : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (sig : Prop) (h : ∀ i, i+1 < k → (up a i ↔ sig))
+    (g : ∀ i, i+1 < k → (up b i ↔ sig)) : a = b := by
+  apply List.Perm.eq_of_pairwise _ (same_direction ha sig h) (same_direction hb sig g)
+    ((mem_orders.mp ha).trans (mem_orders.mp hb).symm)
+  intro x y _ _ h₁ h₂
+  by_cases hs : sig <;> simp [hs] at h₁ h₂ <;> omega
+
+theorem exclude {k d : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hne : a ≠ b) (hd : 1 ≤ d) (hk : 2*d+1 ≤ k) (hload : load k b a < load k a b) :
+    N k d a b = 0 ∨ N k d b b = 0 := by
+  by_contra! h
+  have hab := trail ha hb (Nat.pos_of_ne_zero h.1)
+  have hbb := trail hb hb (Nat.pos_of_ne_zero h.2)
+  have hone : 0 < overlap k a a ∨ 0 < overlap k b a := by
+    unfold load at hload; omega
+  have htail : ∀ j, d ≤ j → j+1 < k → (up a j ↔ up a d) := by
+    intro j hj
+    induction j, hj using Nat.le_induction with
+    | base => exact fun _ => Iff.rfl
+    | succ j hj ih =>
+      intro hj'
+      rcases hone with hs | hc
+      · exact (adjacent ha hs _ hj').trans (adjacent ha hs d (by omega)).symm
+      have he : up a (j+1) ↔ up b (j+1) := by
+        have hs := (hab (j+1-d) (by omega)).trans (hbb (j+1-d) (by omega)).symm
+        rwa [show d+(j+1-d) = j+1 by omega] at hs
+      have hp : up b (j+1) ↔ up a j := compatible ha (by omega) hc (by omega) hj'
+      exact he.trans (hp.trans (ih (by omega)))
+  have hall : ∀ i, i+1 < k → (up b i ↔ up a d) := by
+    intro i hi
+    by_cases hf : i+1 < k-d
+    · exact (hab i hf).symm.trans (htail (d+i) (by omega) (by omega))
+    have hs := (hbb (i-d) (by omega)).trans (hab (i-d) (by omega)).symm
+    rw [show d+(i-d)=i by omega] at hs
+    exact hs.trans (htail i (by omega) hi)
+  apply hne
+  apply equal_orders ha hb (up a d) _ hall
+  intro i hi
+  by_cases ht : d ≤ i
+  · exact htail i ht hi
+  rcases hone with hs | hc
+  · exact (adjacent ha hs i hi).trans (adjacent ha hs d (by omega)).symm
+  have hp : up b (i+1) ↔ up a i := compatible ha (by omega) hc (by omega) (by omega)
+  exact hp.symm.trans (hall _ (by omega))
+
+theorem short_rotation {k d : ℕ} {a : Word} (ha : a ∈ orders k)
+    (hd : 1 ≤ d) (hk : 2*d+1 ≤ k) :
+    2 * (N k d a (rotate a) + N k d (rotate a) (rotate a)) ≤ (2*d).choose d := by
+  have hr := (rotation_reply ha (by omega)).1
+  have he := exclude ha hr (not_rotation ha (by omega)) hd hk (rotation_advantage ha (by omega))
+  have := rotation_half ha hd (by omega)
+  have := self_half hr hd (by omega)
+  omega
+
+theorem short_load {k d : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hne : a ≠ b) (hd : 1 ≤ d) (hk : 2*d+1 ≤ k) (hload : load k b a < load k a b) :
+    N k d a b + N k d b b ≤ (2*d).choose d := by
+  have := exclude ha hb hne hd hk hload
+  have := central (by omega : d ≤ k) a b
+  have := central (by omega : d ≤ k) b b
+  omega
+
+theorem lemma_five {k d : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hne : a ≠ b) (hd : 1 ≤ d) :
+    (load k b a < load k a b → 2*d+1 ≤ k → N k d a b = 0 ∨ N k d b b = 0) ∧
+    (d < k-1 → N k d a (rotate a) + N k d (rotate a) (rotate a) ≤ (2*d).choose d) ∧
+    (2*d+1 ≤ k → 2 * (N k d a (rotate a) + N k d (rotate a) (rotate a)) ≤ (2*d).choose d) := by
+  refine ⟨fun hload hk => exclude ha hb hne hd hk hload,?_,short_rotation ha hd⟩
+  intro hk
+  rw [Nat.add_comm (N k d a (rotate a))]
+  exact rotation_bound ha hd (by omega)
+
+end Penney.Short
 end
 
 section
