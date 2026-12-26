@@ -3862,6 +3862,344 @@ end
 
 section
 
+/-! A sharper overlap bound when all left-only values lie on one side of a shared entry. -/
+namespace Penney.Pivot
+open Penney.Finite Penney.FirstHit Penney.Shift Penney.Overlap
+
+theorem suffix_rank {k d i : ℕ} {u v w : Word} (hw : w ∈ rows k d u v) (hi : i < k) :
+    v[i]! ≤ w[d+i]! ∧ w[d+i]! ≤ v[i]! + d := by
+  obtain ⟨hp,_,hv⟩ := Finset.mem_filter.mp hw
+  have ha := List.mem_toFinset.mp hp
+  have hl := Step.len ha
+  have hi' : i < (w.drop d).length := by simp; omega
+  have he := std_at (w := w) (i := d+i) (by omega)
+  rw [st_order (mem_orders.mp ha)] at he
+  rw [window,List.take_of_length_le (by simp; omega)] at hv
+  have hf := std_at hi'
+  rw [hv,List.getElem_drop] at hf
+  let p := fun t => decide (t < w[d+i])
+  have ht : (w.take d ++ w.drop d).countP p = _ := List.countP_append
+  rw [List.take_append_drop] at ht
+  have hd : (w.take d).countP p ≤ d :=
+    List.countP_le_length.trans (by simp)
+  change w[d+i]! = w.countP p + 1 at he
+  change v[i]! = (w.drop d).countP p + 1 at hf
+  omega
+
+theorem prefix_lt {k d i j : ℕ} {u v w : Word} (hw : w ∈ rows k d u v)
+    (hi : i < k) (hj : j < k) : u[i]! < u[j]! ↔ w[i]! < w[j]! := by
+  obtain ⟨hp,hu,_⟩ := Finset.mem_filter.mp hw
+  have hl := Step.len (List.mem_toFinset.mp hp)
+  rw [window,List.drop_zero] at hu
+  have li : i < (w.take k).length := by simp; omega
+  have lj : j < (w.take k).length := by simp; omega
+  rw [← hu,val_at (by simpa [st] using li : i < (st (w.take k)).length),
+      val_at (by simpa [st] using lj : j < (st (w.take k)).length),
+      st_lt_iff _ li lj,List.getElem_take,List.getElem_take,val_at (by omega),val_at (by omega)]
+
+theorem restrict_left {k d : ℕ} {u v : Word} (hd : d ≤ k) (s : Finset ℕ)
+    (h : ∀ w ∈ rows k d u v, ∀ j < d, w[j]! ∈ s) :
+    N k d u v ≤ s.card.choose d := by
+  rw [N,← Finset.card_powersetCard]
+  refine Finset.card_le_card_of_injOn (fun z => (L d z).toFinset) ?_
+    (fun _ hx _ hy he => determined hd hx hy (.inl he))
+  intro w hw
+  have hz : w ∈ rows k d u v := hw
+  change (L d w).toFinset ∈ s.powersetCard d
+  rw [Finset.mem_powersetCard,List.toFinset_card_of_nodup
+    (List.nodup_append.mp (distinct hd hz)).1]
+  refine ⟨?_,(parts hd hz).1⟩
+  intro x hx
+  obtain ⟨j,hj,rfl⟩ := List.mem_iff_getElem.mp (List.mem_toFinset.mp hx)
+  have hj' : j < d := by rw [← (parts hd hz).1];exact hj
+  change (w.take d)[j] ∈ s
+  erw [List.getElem_take,← val_at]
+  exact h w hz j hj'
+
+theorem side {k d i : ℕ} {u v : Word} (hi : d+i < k)
+    (h : (v[i]! ≤ k-d+1 ∧ ∀ j < d, u[j]! < u[d+i]!) ∨
+         (d ≤ v[i]! ∧ ∀ j < d, u[d+i]! < u[j]!)) :
+    N k d u v ≤ k.choose d := by
+  rcases h with ⟨hm,h⟩|⟨hm,h⟩
+  · have eq : (List.range' 1 k).toFinset.card = k := by
+      rw [List.toFinset_card_of_nodup (List.nodup_range' 1),List.length_range']
+    refine (restrict_left (by omega) (List.range' 1 k).toFinset ?_).trans (by rw [eq])
+    intro w hw j hj
+    have hr := Step.rank (List.mem_toFinset.mp (Finset.mem_filter.mp hw).1) (by omega : j < k+d)
+    have ht := (prefix_lt hw (by omega) hi).mp (h j hj)
+    have hx := suffix_rank hw (by omega : i < k)
+    exact List.mem_toFinset.mpr (range_iff.mpr (by omega))
+  · have eq : (List.range' (d+1) k).toFinset.card = k := by
+      rw [List.toFinset_card_of_nodup (List.nodup_range' 1),List.length_range']
+    refine (restrict_left (by omega) (List.range' (d+1) k).toFinset ?_).trans (by rw [eq])
+    intro w hw j hj
+    have hr := Step.rank (List.mem_toFinset.mp (Finset.mem_filter.mp hw).1) (by omega : j < k+d)
+    have ht := (prefix_lt hw hi (by omega)).mp (h j hj)
+    have hx := suffix_rank hw (by omega : i < k)
+    exact List.mem_toFinset.mpr (List.mem_range'.mpr ⟨w[j]!-(d+1),by omega,by omega⟩)
+
+end Penney.Pivot
+end
+
+section
+
+/-! Structure of the only difficult length-six case. -/
+namespace Penney.SixShape
+open Penney.Finite Penney.Shift Penney.Step Penney.Overlap Penney.Loss
+
+def matchTwo (a b : Word) : Prop := ∀ i, i < 4 → a[2+i]! = b[i]!
+
+theorem tail_vals {a b : Word} (ha : a ∈ orders 6) (hb : b ∈ orders 6)
+    (h : matchTwo a b) {j : ℕ} (hj : 4 ≤ j) (ht : j < 6) :
+    b[j]! = a[0]! ∨ b[j]! = a[1]! := by
+  obtain ⟨hl,hu⟩ := rank hb ht
+  obtain ⟨i,hi,he⟩ := Families.occurs ha hl hu
+  by_cases hy : i < 2
+  · rcases (show i = 0 ∨ i = 1 by omega) with rfl|rfl
+    · exact .inl he.symm
+    · exact .inr he.symm
+  have hn := apart hb (by omega : i-2 < j) ht
+  rw [← h (i-2) (by omega),show 2+(i-2)=i by omega,he] at hn
+  contradiction
+
+theorem no_return {a b : Word} (ha : a ∈ orders 6) (hb : b ∈ orders 6)
+    (h : matchTwo a b) : overlap 6 b a = 0 := by
+  by_contra! hne
+  have hh := Nat.pos_of_ne_zero hne
+  have hp := compatible ha (by decide) hh (i := 0) (j := 3) (by decide) (by decide)
+  have hq := compatible ha (by decide) hh (i := 3) (j := 4) (by decide) (by decide)
+  have hr := compatible ha (by decide) hh (i := 0) (j := 1) (by decide) (by decide)
+  have h₄ := tail_vals ha hb h (j := 4) (by decide) (by decide)
+  have h₅ := tail_vals ha hb h (j := 5) (by decide) (by decide)
+  have hn := apart ha (i := 0) (j := 3) (by decide) (by decide)
+  have he := apart ha (i := 0) (j := 1) (by decide) (by decide)
+  have hm := apart hb (i := 4) (j := 5) (by decide) (by decide)
+  have e₁ := h 1 (by decide)
+  have e₂ := h 2 (by decide)
+  norm_num only [Nat.reduceAdd] at hp hq hr e₁ e₂
+  omega
+
+theorem structure_of_big {a b : Word} (ha : a ∈ orders 6) (hb : b ∈ orders 6)
+    (hne : a ≠ b) (hl : load 6 b a < load 6 a b) (hbig : 3 < q 6 2 a b) :
+    matchTwo a b ∧ ((∀ i, i < 6 → a[i]! = i+1) ∨ (∀ i, i < 6 → a[i]! = 6-i)) := by
+  have he := Short.exclude (d := 2) ha hb hne (by decide) (by decide) hl
+  have hs : 2 * N 6 2 b b ≤ 6 := self_half hb (by decide) (by decide)
+  have h : matchTwo a b := by
+    intro i hi
+    by_contra hh
+    have hu : 2 * N 6 2 a b ≤ 6 :=
+      half (by decide : 2 ≤ 6) ⟨i,hi,hh⟩
+    unfold q at hbig
+    omega
+  have hm : 0 < overlap 6 a a := by
+    have hn := no_return ha hb h
+    unfold load at hl
+    omega
+  have hd := (fixed_free ha ha (by decide)
+    (fun _ hi => Ne.symm (apart ha (by omega) hi))).mp hm
+  refine ⟨h,?_⟩
+  rcases hd with hu | hd
+  · left
+    have h₀ := (Families.extremes ha ha (by decide) hu).1
+    intro i hi
+    induction i with
+    | zero => exact h₀
+    | succ i ih => rw [hu i hi,ih (by omega)]
+  · right
+    have hd' := (down ha ha).mp hd
+    have h₀ := (Families.extremes (Complement.valid ha) (Complement.valid ha)
+      (by decide) hd).1
+    rw [at_flip ha (by decide)] at h₀
+    intro i hi
+    induction i with
+    | zero => omega
+    | succ i ih =>
+      have := hd' i hi
+      have := ih (by omega)
+      omega
+
+theorem estimates {a b : Word} (ha : a ∈ orders 6) (hb : b ∈ orders 6)
+    (hne : a ≠ b) (hl : load 6 b a < load 6 a b) (hbig : 3 < q 6 2 a b) :
+    q 6 3 a b ≤ 10 ∧ q 6 4 a b ≤ 30 := by
+  obtain ⟨h,hd⟩ := structure_of_big ha hb hne hl hbig
+  have b₀ := h 0 (by decide)
+  have b₁ := h 1 (by decide)
+  have b₃ := h 3 (by decide)
+  have b₄ := tail_vals ha hb h (j := 4) (by decide) (by decide)
+  have b₅ := tail_vals ha hb h (j := 5) (by decide) (by decide)
+  norm_num only [Nat.reduceAdd] at b₀ b₁ b₃
+  have hn : N 6 3 b b = 0 := by
+    by_contra he
+    have ht := Short.trail hb hb (Nat.pos_of_ne_zero he) 0 (by decide)
+    unfold Short.up at ht
+    norm_num only [Nat.reduceAdd] at ht
+    rcases hd with t|t <;> (
+      have := t 0 (by decide)
+      have := t 1 (by decide)
+      have := t 2 (by decide)
+      have := t 3 (by decide)
+      have := t 5 (by decide)
+      omega)
+  have e₃ : 2 * N 6 3 a b ≤ 20 := by
+    apply half (by decide : 3 ≤ 6)
+    refine ⟨0,by decide,?_⟩
+    rw [← b₀]
+    exact Ne.symm (apart ha (by decide) (by decide))
+  have e₄ : N 6 4 a b ≤ 15 ∧ N 6 4 b b ≤ 15 := by
+    rcases hd with t|t
+    · constructor
+      · apply Pivot.side (i := 0) (by decide)
+        left
+        refine ⟨by have := t 2 (by decide);omega, ?_⟩
+        intro j hj
+        rw [t j (by omega),t _ (by decide)]
+        omega
+      · apply Pivot.side (i := 1) (by decide)
+        right
+        refine ⟨by have := t 3 (by decide);omega,?_⟩
+        intro j hj
+        rw [← h j hj,t _ (by omega),show 4+1 = 5 by rfl]
+        have := t 0 (by decide)
+        have := t 1 (by decide)
+        omega
+    · constructor
+      · apply Pivot.side (i := 0) (by decide)
+        right
+        refine ⟨by have := t 2 (by decide);omega, ?_⟩
+        intro j hj
+        rw [t j (by omega),t _ (by decide)]
+        omega
+      · apply Pivot.side (i := 1) (by decide)
+        left
+        refine ⟨by have := t 3 (by decide);omega,?_⟩
+        intro j hj
+        rw [← h j hj,t _ (by omega),show 4+1 = 5 by rfl]
+        have := t 0 (by decide)
+        have := t 1 (by decide)
+        omega
+  unfold q
+  omega
+
+end Penney.SixShape
+end
+
+section
+
+/-! No finite search is needed for length six. -/
+namespace Penney.Six
+open Penney.Finite Penney.Overlap Penney.Loss Penney.Point Penney.TimeLaw
+
+theorem later {k d e : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hd : 1 ≤ d) (hde : d < e) (hk : e < k)
+    (h : (2*d).choose d < 2 * N k d a b) :
+    q k e a b ≤ (2*e).choose e := by
+  have hh := Seven.two_shifts ha b hde hk
+  have hs := self_half hb (by omega : 1 ≤ e) hk
+  unfold q
+  omega
+
+theorem limits {a b : Word} (ha : a ∈ orders 6) (hb : b ∈ orders 6)
+    (hne : a ≠ b) (hl : load 6 b a < load 6 a b) :
+    (q 6 2 a b ≤ 6 ∧ q 6 3 a b ≤ 10 ∧ q 6 4 a b ≤ 30 ∧ q 6 5 a b ≤ 252) ∨
+    (q 6 2 a b ≤ 3 ∧ q 6 3 a b ≤ 20 ∧ q 6 4 a b ≤ 105 ∧ q 6 5 a b ≤ 378) ∨
+    (q 6 2 a b ≤ 3 ∧ q 6 3 a b ≤ 30 ∧ q 6 4 a b ≤ 70 ∧ q 6 5 a b ≤ 252) := by
+  have hp : ∀ s, 1 ≤ s → s < 6 → 2 * q 6 s a b ≤ 3 * (2*s).choose s := by
+    intro s hs ht
+    rw [q,Nat.add_comm (N 6 s a b)]
+    exact load_bound hb a hs ht
+  by_cases h : 3 < q 6 2 a b
+  · have hh := SixShape.estimates ha hb hne hl h
+    have hc : 6 < 2 * N 6 2 a b := by
+      by_contra! hle
+      have ht : 2 * q 6 2 a b ≤ 6 := Seven.one_short ha hb hne (by decide) (by decide) hl hle
+      omega
+    exact .inl ⟨Short.short_load ha hb hne (by decide) (by decide) hl,hh.1,hh.2,
+      later (d := 2) ha hb (by decide) (by decide) (by decide) hc⟩
+  right
+  by_cases ht : q 6 3 a b ≤ 20
+  · have h₄ : 2 * q 6 4 a b ≤ 210 := hp 4 (by decide) (by decide)
+    have h₅ : 2 * q 6 5 a b ≤ 756 := hp 5 (by decide) (by decide)
+    left
+    omega
+  · have h₃ : 2 * q 6 3 a b ≤ 60 := hp 3 (by decide) (by decide)
+    have hs : 2 * N 6 3 b b ≤ 20 := self_half hb (by decide) (by decide)
+    have hc : 20 < 2 * N 6 3 a b := by unfold q at ht; omega
+    exact .inr ⟨by omega,by omega,later (d := 3) ha hb (by decide) (by decide) (by decide) hc,
+      later (d := 3) ha hb (by decide) (by decide) (by decide) hc⟩
+
+theorem six {a b : Word} (ha : a ∈ orders 6) (hb : b ∈ orders 6) (hne : a ≠ b)
+    (hl : load 6 b a < load 6 a b) : penalty 6 a b < 1 := by
+  have hh : ((q 6 2 a b : ℝ) ≤ 6 ∧ (q 6 3 a b : ℝ) ≤ 10 ∧ (q 6 4 a b : ℝ) ≤ 30 ∧ (q 6 5 a b : ℝ) ≤ 252) ∨
+    ((q 6 2 a b : ℝ) ≤ 3 ∧ (q 6 3 a b : ℝ) ≤ 20 ∧ (q 6 4 a b : ℝ) ≤ 105 ∧ (q 6 5 a b : ℝ) ≤ 378) ∨
+    ((q 6 2 a b : ℝ) ≤ 3 ∧ (q 6 3 a b : ℝ) ≤ 30 ∧ (q 6 4 a b : ℝ) ≤ 70 ∧ (q 6 5 a b : ℝ) ≤ 252) := by
+    exact_mod_cast limits ha hb hne hl
+  unfold penalty
+  rw [first_sum _ (by decide : 2 < 6),first_sum _ (by decide : 2+1 < 6),
+      first_sum _ (by decide : 2+1+1 < 6),first_sum _ (by decide : 2+1+1+1 < 6)]
+  norm_num only [charge,ratio,Finset.Ico_self,Finset.sum_empty,add_zero,Nat.reduceAdd,Nat.reduceSub,
+    show Nat.factorial 6 = 720 by decide,show Nat.factorial 7 = 5040 by decide,
+    show Nat.factorial 8 = 40320 by decide,show Nat.factorial 9 = 362880 by decide,
+    show Nat.factorial 10 = 3628800 by decide,show Nat.factorial 11 = 39916800 by decide]
+  rcases hh with ⟨h,i,j,l⟩|⟨h,i,j,l⟩|⟨h,i,j,l⟩ <;> linarith only [h,i,j,l]
+
+theorem of_penalty {k : ℕ} {a b : Word} (hk : 5 ≤ k) (ha : a ∈ orders k)
+    (hb : b ∈ orders k) (hne : a ≠ b) (hl : load k b a < load k a b)
+    (ht : penalty k a b < 1) (d : ℕ) (hd : 0 < d) : wins k d b a < wins k d a b := by
+  cases d with
+  | zero => omega
+  | succ j =>
+    have he : (load k b a : ℝ) + 1 ≤ load k a b := by exact_mod_cast hl
+    have hp := point (by omega : 5 ≤ k) ha hb hne j
+    have h₀ := lt_of_lt_of_le (by linarith : 0 < (load k a b : ℝ) - load k b a - penalty k a b) hp
+    have hf := (survival (K := ℝ) k a b (by omega) j).1
+    rw [lt_div_iff₀ hf,zero_mul,mul_pos_iff_of_pos_left (fac _),sub_pos,
+      mass,mass,div_lt_div_iff_of_pos_right (fac _),Nat.cast_lt] at h₀
+    exact h₀
+
+theorem all_offsets {k : ℕ} {a b : Word} (hk : 6 ≤ k) (ha : a ∈ orders k)
+    (hb : b ∈ orders k) (hne : a ≠ b) (hl : load k b a < load k a b)
+    (d : ℕ) (hd : 0 < d) : wins k d b a < wins k d a b := by
+  by_cases he : k = 6
+  · subst k
+    exact of_penalty (by decide) ha hb hne hl (six ha hb hne hl) d hd
+  · exact Seven.all_offsets (by omega) ha hb hne hl d hd
+
+open MeasureTheory Penney.Finite Penney.Race Penney.Totals Penney.Shift
+variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} {μ : Measure ℝ}
+  [IsProbabilityMeasure μ] {X : Ω → ℕ → ℝ}
+
+theorem criterion (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : 6 ≤ k)
+    {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    (∀ d, 0 < d → 0 < advantage P X k a b d) ↔ load k b a < load k a b := by
+  constructor
+  · exact fun h => (Race.necessary hn hi ha hb hne h).1
+  · exact fun hl d hd => (strict_iff hn hi _ _ _ _).mpr (all_offsets hk ha hb hne hl d hd)
+
+theorem rotation (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : 6 ≤ k)
+    {a : Word} (ha : a ∈ orders k) :
+    ∀ d, 0 < d → 0 < advantage P X k a (rotate a) d :=
+  (criterion hn hi hk ha (rotation_reply ha (by omega)).1 (not_rotation ha (by omega))).mpr
+    (rotation_advantage ha (by omega))
+
+theorem total_sign [IsProbabilityMeasure P] (hn : ∀ x, μ {x} = 0) (hi : iid P μ X)
+    {k : ℕ} (hk : 6 ≤ k) {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hne : a ≠ b) :
+    (load k b a < load k a b → 1/2 < p P X k a b) ∧
+    (load k a b < load k b a → p P X k a b < 1/2) := by
+  rw [p,win_probability hn hi]
+  constructor
+  · exact fun hl => load_to_total (by omega) ha hb hne hl
+      (fun d hd => (all_offsets hk ha hb hne hl d (by omega)).le)
+  · intro hl
+    have h := load_to_total (by omega) hb ha hne.symm hl
+      (fun d hd => (all_offsets hk hb ha hne.symm hl d (by omega)).le)
+    linarith [exhaustive (by omega) ha hb hne]
+
+end Penney.Six
+end
+
+section
+
 namespace Penney
 
 theorem firstDifference (n a b : ℤ) : (n - b) - (n - a) = a - b := by omega

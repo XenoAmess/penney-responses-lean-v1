@@ -599,6 +599,44 @@ end Penney.Seven
 end
 
 section
+namespace Penney.Pivot
+open Penney.Finite Penney.FirstHit Penney.Shift Penney.Overlap
+theorem suffix_rank {k d i : ℕ} {u v w : Word} (hw : w ∈ rows k d u v) (hi : i < k) : v[i]! ≤ w[d+i]! ∧ w[d+i]! ≤ v[i]! + d := by sorry
+theorem prefix_lt {k d i j : ℕ} {u v w : Word} (hw : w ∈ rows k d u v) (hi : i < k) (hj : j < k) : u[i]! < u[j]! ↔ w[i]! < w[j]! := by sorry
+theorem restrict_left {k d : ℕ} {u v : Word} (hd : d ≤ k) (s : Finset ℕ) (h : ∀ w ∈ rows k d u v, ∀ j < d, w[j]! ∈ s) : N k d u v ≤ s.card.choose d := by sorry
+theorem side {k d i : ℕ} {u v : Word} (hi : d+i < k) (h : (v[i]! ≤ k-d+1 ∧ ∀ j < d, u[j]! < u[d+i]!) ∨ (d ≤ v[i]! ∧ ∀ j < d, u[d+i]! < u[j]!)) : N k d u v ≤ k.choose d := by sorry
+end Penney.Pivot
+end
+
+section
+namespace Penney.SixShape
+open Penney.Finite Penney.Shift Penney.Step Penney.Overlap Penney.Loss
+def matchTwo (a b : Word) : Prop := ∀ i, i < 4 → a[2+i]! = b[i]!
+theorem tail_vals {a b : Word} (ha : a ∈ orders 6) (hb : b ∈ orders 6) (h : matchTwo a b) {j : ℕ} (hj : 4 ≤ j) (ht : j < 6) : b[j]! = a[0]! ∨ b[j]! = a[1]! := by sorry
+theorem no_return {a b : Word} (ha : a ∈ orders 6) (hb : b ∈ orders 6) (h : matchTwo a b) : overlap 6 b a = 0 := by sorry
+theorem structure_of_big {a b : Word} (ha : a ∈ orders 6) (hb : b ∈ orders 6) (hne : a ≠ b) (hl : load 6 b a < load 6 a b) (hbig : 3 < q 6 2 a b) : matchTwo a b ∧ ((∀ i, i < 6 → a[i]! = i+1) ∨ (∀ i, i < 6 → a[i]! = 6-i)) := by sorry
+theorem estimates {a b : Word} (ha : a ∈ orders 6) (hb : b ∈ orders 6) (hne : a ≠ b) (hl : load 6 b a < load 6 a b) (hbig : 3 < q 6 2 a b) : q 6 3 a b ≤ 10 ∧ q 6 4 a b ≤ 30 := by sorry
+end Penney.SixShape
+end
+
+section
+namespace Penney.Six
+open Penney.Finite Penney.Overlap Penney.Loss Penney.Point Penney.TimeLaw
+theorem later {k d e : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hd : 1 ≤ d) (hde : d < e) (hk : e < k) (h : (2*d).choose d < 2 * N k d a b) : q k e a b ≤ (2*e).choose e := by sorry
+theorem limits {a b : Word} (ha : a ∈ orders 6) (hb : b ∈ orders 6) (hne : a ≠ b) (hl : load 6 b a < load 6 a b) : (q 6 2 a b ≤ 6 ∧ q 6 3 a b ≤ 10 ∧ q 6 4 a b ≤ 30 ∧ q 6 5 a b ≤ 252) ∨ (q 6 2 a b ≤ 3 ∧ q 6 3 a b ≤ 20 ∧ q 6 4 a b ≤ 105 ∧ q 6 5 a b ≤ 378) ∨ (q 6 2 a b ≤ 3 ∧ q 6 3 a b ≤ 30 ∧ q 6 4 a b ≤ 70 ∧ q 6 5 a b ≤ 252) := by sorry
+theorem six {a b : Word} (ha : a ∈ orders 6) (hb : b ∈ orders 6) (hne : a ≠ b) (hl : load 6 b a < load 6 a b) : penalty 6 a b < 1 := by sorry
+theorem of_penalty {k : ℕ} {a b : Word} (hk : 5 ≤ k) (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) (hl : load k b a < load k a b) (ht : penalty k a b < 1) (d : ℕ) (hd : 0 < d) : wins k d b a < wins k d a b := by sorry
+theorem all_offsets {k : ℕ} {a b : Word} (hk : 6 ≤ k) (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) (hl : load k b a < load k a b) (d : ℕ) (hd : 0 < d) : wins k d b a < wins k d a b := by sorry
+open MeasureTheory Penney.Finite Penney.Race Penney.Totals Penney.Shift
+variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} {μ : Measure ℝ}
+  [IsProbabilityMeasure μ] {X : Ω → ℕ → ℝ}
+theorem criterion (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : 6 ≤ k) {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) : (∀ d, 0 < d → 0 < advantage P X k a b d) ↔ load k b a < load k a b := by sorry
+theorem rotation (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : 6 ≤ k) {a : Word} (ha : a ∈ orders k) : ∀ d, 0 < d → 0 < advantage P X k a (rotate a) d := by sorry
+theorem total_sign [IsProbabilityMeasure P] (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : 6 ≤ k) {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) : (load k b a < load k a b → 1/2 < p P X k a b) ∧ (load k a b < load k b a → p P X k a b < 1/2) := by sorry
+end Penney.Six
+end
+
+section
 namespace Penney
 theorem firstDifference (n a b : ℤ) : (n - b) - (n - a) = a - b := by sorry
 end Penney

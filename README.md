@@ -35,6 +35,10 @@ main theorems end to end. Some results postdate the initial Lean archive.
   the central binomial bound for the same ordered pair of patterns. This
   gives all three conclusions of Theorem 3 down to length seven, including
   all offsets, without enumerating the pairs at length seven.
+* Pivot restricts the available ranks on one side of a shared value.
+  SixShape shows that a large shift-two contribution forces a monotone
+  opening at length six. Six proves the full time criterion, rotation
+  corollary and total signs from length six onwards, with no case table.
 * Blocks and TimeLaw prove independence for two standardized blocks of
   uniform finite orders, the first-hit decomposition, and both survival
   estimates, using Survival for the prefix ratio.
