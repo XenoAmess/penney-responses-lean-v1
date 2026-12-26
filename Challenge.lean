@@ -1,0 +1,309 @@
+module
+public import Mathlib.Algebra.Order.Field.Basic
+public import Mathlib.Data.Rat.Lemmas
+public import Mathlib.Tactic.Linarith
+public import Mathlib.Tactic.NormNum
+public import Std
+public import Mathlib.Data.Nat.Factorial.Basic
+public import Mathlib.Tactic.Positivity
+public import Mathlib.Tactic.Ring
+
+@[expose] public section
+section
+namespace Penney
+variable {K : Type*} [Field K] [LinearOrder K] [IsStrictOrderedRing K]
+theorem ratio_iff {a b c d : K} (h : 0 < a + b) (h' : 0 < c + d) :
+    d / (c + d) < b / (a + b) ↔ 0 < b*c - d*a := by sorry
+theorem comparison {a b c d s t u v e : K}
+    (ha : 0 ≤ a) (hb : b ≤ 1) (hc : c ≤ 1) (hd : d ≤ 1)
+    (ha' : a ≤ 1 - s - t + e)
+    (hb' : 1 - b ≤ u) (hc' : 1 - c ≤ s + v)
+    (hgap : u + v + e < t) :
+    0 < b*c - d*a := by sorry
+theorem productLower {v w p q r s : K}
+    (hw₀ : 0 ≤ w) (hw : w ≤ 1) (hp : p ≤ 1) (hp₀ : 0 ≤ p)
+    (hr : 0 ≤ r) (hs : 0 ≤ s) (hpr : p - v ≤ r) (hqs : q - w ≤ s) :
+    p*q - v*w ≤ r+s := by sorry
+theorem productUpper {v w p q e : K}
+    (hv : 0 ≤ v) (hw : 0 ≤ w) (hp : p ≤ 1) (hq : q ≤ 1)
+    (he : 0 ≤ e) (v' : v ≤ p+e) (w' : w ≤ q+e) :
+    v*w - p*q ≤ 2*e + e^2 := by sorry
+theorem endpoints :
+    (3/10 + 40/110 + 210/1320/(1-4/13) + 54/40320 : ℚ) < 1 ∧
+    (9/10 + 40/110 + 210/1320/(1-4/13) + 54/40320 : ℚ) < 2 ∧
+    (6/10 + 20/110 + 105/1320 + 756/17160/(1-4/14) + 54/40320 : ℚ) < 1 ∧
+    (3/10 + 10/110 + 210/1320/(1-4/13) + 54/40320 : ℚ) < 7/9 ∧
+    (6/10+20/110+105/1320/(1-4/13)+18/40320 : ℚ) < 1-28/40320 := by sorry
+theorem truncation_wins {a b c d A B C D r s e : K}
+    (ha : 0 ≤ a) (hc : 0 ≤ c) (hc' : c ≤ 1) (hd : 0 ≤ d)
+    (hA : A ≤ 1) (hB : 0 ≤ B) (hB' : B ≤ 1) (hD : D ≤ 1)
+    (he : 0 ≤ e) (hr : 0 ≤ r) (hs : 0 ≤ s)
+    (ha' : a ≤ A+e) (hb' : B-b ≤ r) (hc'' : C-c ≤ s) (hd' : d ≤ D+e)
+    (hm : r+s+2*e+e^2 < B*C-D*A)
+    (p : 0 < a+b) (q : 0 < c+d) : d/(c+d) < b/(a+b) := by sorry
+theorem third_order :
+    (2 * 6864 / (12*13*14*15) / (1-4/16) +
+        (2*12/40320+(12/40320)^2)*9*10*11 +
+        5/12 + 6/(12*13) + 931/(12*13*14) : ℚ) < 203/100 ∧
+    (2 * 6864 / (13*14*15*16) / (1-4/17) +
+        (2*12/362880+(12/362880)^2)*10*11*12 +
+        1/13 + 40/(13*14) + 20/(13*14*15) : ℚ) < 803/1000 := by sorry
+end Penney
+end
+
+section
+namespace Penney.Finite
+abbrev Word := List Nat
+def arrange : Nat → Word → List Word
+  | 0, _ => [[]]
+  | n + 1, xs =>
+    xs.flatMap fun a => (arrange n (xs.erase a)).map (a :: ·)
+theorem mem_arrange {n : Nat} {xs ys : Word} (h : xs.length = n) :
+    ys ∈ arrange n xs ↔ ys.Perm xs := by sorry
+theorem nodup_arrange (n : Nat) {xs : Word} (h : xs.Nodup) :
+    (arrange n xs).Nodup := by sorry
+def orders (n : Nat) : List Word := arrange n (List.range' 1 n)
+theorem mem_orders {n : Nat} {w : Word} :
+    w ∈ orders n ↔ w.Perm (List.range' 1 n) := by sorry
+theorem nodup_orders (n : Nat) : (orders n).Nodup := by sorry
+def st (w : Word) : Word :=
+  w.map fun x => (w.countP fun y => y < x) + 1
+theorem st_lt_iff (w : Word) {i j : Nat} (hi : i < w.length) (hj : j < w.length) :
+    (st w)[i]'(by simpa [st] using hi) < (st w)[j]'(by simpa [st] using hj) ↔
+      w[i] < w[j] := by sorry
+def window (w : Word) (k i : Nat) : Word := st ((w.drop i).take k)
+def ending (k d : Nat) (v : Word) : List Word :=
+  (orders (k + d)).filter fun w => window w k d == v
+def overlap (k : Nat) (u v : Word) : Nat :=
+  (ending k 1 v).countP fun w => window w k 0 == u
+theorem overlap_eq_count {k : Nat} {u v : Word} {table : List Word}
+    (hn : table.Nodup)
+    (ht : ∀ w, w ∈ table ↔
+      w.Perm (List.range' 1 (k + 1)) ∧ window w k 0 = u ∧ window w k 1 = v) :
+    overlap k u v = table.length := by sorry
+def load (k : Nat) (a b : Word) : Nat := overlap k a a + overlap k b a
+def wins (k d : Nat) (a b : Word) : Nat :=
+  (ending k d b).countP fun w => (List.range d).all fun i =>
+    let p := window w k i
+    p != a && p != b
+def winnerOrders (k d : Nat) (a b : Word) : List Word :=
+  (ending k d b).filter fun w => (List.range d).all fun i =>
+    let p := window w k i
+    p != a && p != b
+theorem mem_winnerOrders {k d : Nat} {w a b : Word} :
+    w ∈ winnerOrders k d a b ↔
+      w.Perm (List.range' 1 (k + d)) ∧ window w k d = b ∧
+        ∀ i < d, window w k i ≠ a ∧ window w k i ≠ b := by sorry
+theorem nodup_winnerOrders (k d : Nat) (a b : Word) :
+    (winnerOrders k d a b).Nodup := by sorry
+theorem wins_eq_length (k d : Nat) (a b : Word) :
+    wins k d a b = (winnerOrders k d a b).length := by sorry
+theorem wins_eq_count {k d : Nat} {a b : Word} {table : List Word}
+    (hn : table.Nodup)
+    (ht : ∀ w, w ∈ table ↔
+      w.Perm (List.range' 1 (k + d)) ∧ window w k d = b ∧
+        ∀ i < d, window w k i ≠ a ∧ window w k i ≠ b) :
+    wins k d a b = table.length := by sorry
+def exceptional (a b : Word) : Bool :=
+  (a == [1,2,3,4] && b == [3,4,2,1]) ||
+  (a == [4,3,2,1] && b == [2,1,3,4]) ||
+  (a == [2,4,3,1] && b == [3,1,4,2]) ||
+  (a == [3,1,2,4] && b == [2,4,1,3])
+def test (k : Nat) (a b : Word) : Bool :=
+  wins k 1 a b + load k b a == wins k 1 b a + load k a b &&
+    (if load k a b > load k b a then
+      if exceptional a b then wins k (6-k) a b == wins k (6-k) b a
+      else decide (wins k (6-k) a b > wins k (6-k) b a)
+    else true)
+def check (k : Nat) : Bool :=
+  (orders k).all fun a => (orders k).all fun b => test k a b
+theorem check_three : check 3 = true := by sorry
+theorem check_four : check 4 = true := by sorry
+theorem certified {k : Nat} {a b : Word} (hk : k = 3 ∨ k = 4)
+    (ha : a.Perm (List.range' 1 k)) (hb : b.Perm (List.range' 1 k)) :
+    test k a b = true := by sorry
+theorem one_step {k : Nat} {a b : Word} (hk : k = 3 ∨ k = 4)
+    (ha : a.Perm (List.range' 1 k)) (hb : b.Perm (List.range' 1 k)) :
+    (wins k 1 a b : Int) - wins k 1 b a = (load k a b : Int) - load k b a := by sorry
+theorem at_six {k : Nat} {a b : Word} (hk : k = 3 ∨ k = 4)
+    (ha : a.Perm (List.range' 1 k)) (hb : b.Perm (List.range' 1 k))
+    (h : load k b a < load k a b) :
+    (if exceptional a b then wins k (6-k) a b = wins k (6-k) b a
+     else wins k (6-k) b a < wins k (6-k) a b) := by sorry
+theorem four_tie_counts {a b : Word} (he : exceptional a b = true) :
+    wins 4 1 a b = 5 ∧ wins 4 1 b a = 4 ∧
+    wins 4 2 a b = 24 ∧ wins 4 2 b a = 24 := by sorry
+def rotate (a : Word) : Word := a.drop (a.length - 1) ++ a.take (a.length - 1)
+def checkRotation (k : Nat) : Bool :=
+  (orders k).all fun a =>
+    let b := rotate a
+    decide (load k b a < load k a b) && !exceptional a b
+theorem rotation_small {k : Nat} {a : Word} (hk : k = 3 ∨ k = 4)
+    (ha : a.Perm (List.range' 1 k)) :
+    load k (rotate a) a < load k a (rotate a) ∧ exceptional a (rotate a) = false := by sorry
+end Penney.Finite
+end
+
+section
+namespace Penney.FirstHit
+open Penney.Finite
+def liftRank (r x : Nat) := if x < r then x else x+1
+def prepend (b : Word) (r : Nat) := r :: b.map (liftRank r)
+theorem range_iff {x n : Nat} : x ∈ List.range' 1 n ↔ 1 ≤ x ∧ x ≤ n := by sorry
+theorem count_smaller {w : Word} {n x : Nat}
+    (hp : w.Perm (List.range' 1 n)) (hx : x ∈ w) :
+    (w.countP (fun t => t < x)) + 1 = x := by sorry
+theorem lift_lt (r x y : Nat) : liftRank r x < liftRank r y ↔ x < y := by sorry
+theorem st_lift {b : Word} {k : Nat} (hb : b.Perm (List.range' 1 k)) (r : Nat) :
+    st (b.map (liftRank r)) = b := by sorry
+theorem prepend_perm {b : Word} {k r : Nat} (hb : b.Perm (List.range' 1 k))
+    (hr : r ∈ List.range' 1 (k+1)) :
+    (prepend b r).Perm (List.range' 1 (k+1)) := by sorry
+theorem reconstruct {r k : Nat} {t : Word}
+    (hp : (r :: t).Perm (List.range' 1 (k+1))) : prepend (st t) r = r :: t := by sorry
+theorem ending_prepend {b : Word} {k : Nat} (hb : b.Perm (List.range' 1 k)) :
+    (ending k 1 b).Perm ((List.range' 1 (k+1)).map (prepend b)) := by sorry
+theorem ending_size {k : Nat} {b : Word} (hb : b.Perm (List.range' 1 k)) :
+    (ending k 1 b).length = k+1 := by sorry
+theorem partition (k : Nat) {a b : Word} (hne : a ≠ b) (u : List Word) :
+    u.countP (fun w => window w k 0 != a && window w k 0 != b) +
+      u.countP (fun w => window w k 0 == b) +
+      u.countP (fun w => window w k 0 == a) = u.length := by sorry
+theorem one_step_mass {a b : Word} {k : Nat}
+    (hb : b.Perm (List.range' 1 k)) (hne : a ≠ b) :
+    wins k 1 a b + load k b a = k + 1 := by sorry
+theorem one_step_all {a b : Word} {k : Nat}
+    (ha : a.Perm (List.range' 1 k)) (hb : b.Perm (List.range' 1 k)) (hne : a ≠ b) :
+    (wins k 1 a b : Int) - wins k 1 b a = (load k a b : Int) - load k b a := by sorry
+theorem st_order {b : Word} {k : Nat} (hb : b.Perm (List.range' 1 k)) : st b = b := by sorry
+theorem initial_mass {b : Word} {k : Nat} (hb : b.Perm (List.range' 1 k)) (a : Word) :
+    wins k 0 a b = 1 := by sorry
+theorem necessary {a b : Word} {k : Nat}
+    (ha : a.Perm (List.range' 1 k)) (hb : b.Perm (List.range' 1 k)) (hne : a ≠ b)
+    (h : ∀ d, 0 < d → wins k d b a < wins k d a b) :
+    load k b a < load k a b ∧ exceptional a b = false := by sorry
+end Penney.FirstHit
+end
+
+section
+namespace Penney.Opening
+variable {K : Type*} [Field K] [LinearOrder K] [IsStrictOrderedRing K]
+theorem ordinary_budget :
+    (7/10 + 19/110 + 86/1320 + 277/17160 +
+      2772/240240/(1-4/15) + 18/40320 : ℚ) = 62155/64064 ∧
+    (62155/64064 : ℚ) < 1 := by sorry
+theorem ordinary_beats_M {a b c d x w₂ w₃ w₄ w₅ t e : K}
+    (ha : 0 ≤ a) (hb : b ≤ 1) (hc : c ≤ 1) (hd : d ≤ 1)
+    (p : 0 < a+b) (q : 0 < c+d) (hx : 0 < x)
+    (ha' : a ≤ 1-2*x+e)
+    (hbc : (1-b)+(1-c) ≤ x + 7*w₂ + 19*w₃ + 86*w₄ + 277*w₅ + t)
+    (h₂ : 10*w₂ ≤ x) (h₃ : 110*w₃ ≤ x)
+    (h₄ : 1320*w₄ ≤ x) (h₅ : 17160*w₅ ≤ x)
+    (ht : 240240*11*t ≤ 2772*15*x) (he : 40320*e ≤ 18*x) :
+    d/(c+d) < b/(a+b) := by sorry
+theorem reversed_order {a b c d x w₂ w₃ l u : K}
+    (p : 0 < a+b) (q : 0 < c+d) (h₂ : 0 ≤ w₂) (h₃ : 0 < w₃)
+    (hp : 1-x-2*w₂-3*w₃ - b*c ≤ l)
+    (hn : d*a - (1-x-4*w₂-9*w₃) ≤ u)
+    (herr : 1000*(l+u) ≤ 803*w₃) :
+    d/(c+d) < b/(a+b) := by sorry
+theorem rotation_order {a b c d x w₃ l u : K}
+    (p : 0 < a+b) (q : 0 < c+d) (hx : 10*x ≤ 1) (h₃ : 0 < w₃)
+    (hp : (1-x)*(1-2*x) - b*c ≤ l)
+    (hn : d*a - (1-x)*(1-2*x-w₃) ≤ u)
+    (herr : 1000*(l+u) ≤ 803*w₃) :
+    d/(c+d) < b/(a+b) := by sorry
+theorem cost_numerator (x c w : K) :
+    (2-3*x) - (1-x)*(2-x-c*w) = c*(1-x)*w - x^2 := by sorry
+variable {α : Type*}
+theorem two_minima (R P : α → K) (M E : α → Prop) (m e : α)
+    (hM : M m) (hE : E e)
+    (hMR : ∀ i, M i → R i = R m) (hMP : ∀ i, M i → P i = P m)
+    (hER : ∀ i, E i → R i = R e) (hEP : ∀ i, E i → P i = P e)
+    (hmax : ∀ i, R i ≤ P i)
+    (hR : ¬ M e → R m < R e) (hP : ¬ E m → P e < P m)
+    (same : ∀ i, (M i ∧ E i → (∀ j, M j ↔ E j)))
+    (hOrd : ∀ i, ¬ M i → ¬ E i → P m < R i) (i : α) :
+    ((∀ j, R i ≤ R j) ↔ M i) ∧ ((∀ j, P i ≤ P j) ↔ E i) := by sorry
+end Penney.Opening
+end
+
+section
+namespace Penney.Propagation
+abbrev Word := List Nat
+def below (r : Nat) : Word → Nat
+  | [] => 0
+  | x :: xs => (if x < r then 1 else 0) + below r xs
+theorem below_mono (s : Word) {r t : Nat} (h : r ≤ t) :
+    below r s ≤ below t s := by sorry
+def bump (r x : Nat) : Nat := if r ≤ x then x + 1 else x
+def window (s : Word) (r : Nat) : Word :=
+  below r s :: s.map (fun x => below x s + if r ≤ x then 1 else 0)
+def next (s : Word) (r : Nat) : Word :=
+  r :: s.dropLast.map (bump r)
+def Good (n : Nat) (s : Word) : Prop :=
+  ∃ x y xs, s = x :: y :: xs ∧ x < n ∧ y < n ∧ x ≠ y
+theorem good_next {n r : Nat} {s : Word} (hg : Good n s) (hr : r ≤ n) :
+    Good (n + 1) (next s r) := by sorry
+def allowed (a b s : Word) (r : Nat) : Bool :=
+  decide (window s r ≠ a ∧ window s r ≠ b)
+theorem extension (a b : Word) {n : Nat} {s : Word} (hg : Good n s) :
+    ∃ r, r ≤ n ∧ allowed a b s r = true := by sorry
+def paths (a b : Word) : Nat → Nat → Word → Nat
+  | 0, _, _ => 1
+  | t + 1, n, s =>
+      (((List.range (n+1)).filter (allowed a b s)).map
+        (fun r => paths a b t (n+1) (next s r))).sum
+theorem paths_pos (a b : Word) (t : Nat) {n : Nat} {s : Word} (hg : Good n s) :
+    0 < paths a b t n s := by sorry
+abbrev Vector := List (Word × Int)
+def total (a b : Word) (t n : Nat) (v : Vector) : Int :=
+  (v.map (fun p => p.2 * (paths a b t n p.1 : Int))).sum
+theorem merge (a b : Word) (t n : Nat) (s : Word) (i j : Int) (v : Vector) :
+    total a b t n ((s,i) :: (s,j) :: v) =
+    total a b t n ((s,i+j) :: v) := by sorry
+def step (a b : Word) (n : Nat) (v : Vector) : Vector :=
+  v.flatMap (fun p => ((List.range (n+1)).filter (allowed a b p.1)).map
+    (fun r => (next p.1 r, p.2)))
+theorem transfer (a b : Word) (t n : Nat) (v : Vector) :
+    total a b t (n+1) (step a b n v) = total a b (t+1) n v := by sorry
+theorem growth (a b : Word) (t n : Nat) (v : Vector)
+    (h : ∀ p ∈ v, Good n p.1 ∧ 0 ≤ p.2) :
+    (v.map Prod.snd).sum ≤ total a b t n v := by sorry
+theorem propagate (a b : Word) (n : Nat) (v : Vector)
+    (h : ∀ p ∈ v, Good n p.1 ∧ 0 ≤ p.2)
+    (hpos : 0 < (v.map Prod.snd).sum) :
+    ∀ t : Nat, 0 < total a b t n v := by sorry
+def layers (a b : Word) : Nat → Nat → Vector → Vector
+  | 0, _, v => v
+  | t + 1, n, v => layers a b t (n + 1) (step a b n v)
+theorem layers_sum (a b : Word) (t n : Nat) (v : Vector) :
+    ((layers a b t n v).map Prod.snd).sum = total a b t n v := by sorry
+theorem all_later_layers (a b : Word) (n : Nat) (v : Vector)
+    (h : ∀ p ∈ v, Good n p.1 ∧ 0 ≤ p.2)
+    (hpos : 0 < (v.map Prod.snd).sum) (t : Nat) :
+    0 < ((layers a b t n v).map Prod.snd).sum := by sorry
+end Penney.Propagation
+end
+
+section
+namespace Penney.Survival
+variable {K : Type*} [Field K] [LinearOrder K] [IsStrictOrderedRing K]
+theorem factorial_bound (k : ℕ) (hk : 5 ≤ k) : 24*k ≤ k.factorial := by sorry
+theorem power_budget (t : K) (ht : 0 ≤ t) (n : ℕ) :
+    (1+t)^n * (1-n*t) ≤ 1 := by sorry
+theorem ratio_power {k : ℕ} (hk : 5 ≤ k) :
+    (1+4/(k.factorial : K))^k ≤ 6/5 := by sorry
+theorem prefix_ratios {k : ℕ} (hk : 5 ≤ k) (f : ℕ → K)
+    (h0 : f 0 = 1)
+    (hstep : ∀ j, f j - (2/(k.factorial : K))*f (j+1-k) ≤ f (j+1))
+    (n : ℕ) :
+    0 < f n ∧ ∀ i ≤ n, f i ≤ (1+4/(k.factorial : K))^(n-i)*f n := by sorry
+end Penney.Survival
+end
+
+section
+namespace Penney
+theorem firstDifference (n a b : ℤ) : (n - b) - (n - a) = a - b := by sorry
+end Penney
+end

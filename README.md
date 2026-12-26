@@ -1,0 +1,30 @@
+# Formal results on first hits in permutation Penney games
+
+Jin Xu · [Preprint 1.0](https://doi.org/10.5281/zenodo.25657894) · [Statement and proof index](PROOFS.md)
+
+This snapshot covers parts of the proofs. It does not establish the three
+main theorems end to end. Some results postdate the initial Lean archive.
+
+* Finite and FirstHit count global orders. For every length the first
+  window has one winning order per label. The difference at the next time
+  is the signed one-step load. Strict superiority at every later time
+  requires positive load and excludes the four ties. These results use
+  one-based ranks and zero-based offsets.
+* Propagation proves the persistence of a positive total from nonnegative
+  prefix weights using zero-based global ranks.
+* Survival derives prefix ratio bounds from a one-step survival estimate.
+  Comparison and Opening prove inequalities on normalized weights and
+  extremum selection under explicit hypotheses.
+
+Still missing are the full probability model, general overlap classifications,
+all uniform error estimates, the small-length certificates as a whole and
+their integration into the main theorems. In particular the statements about
+an abstract ordered field do not by themselves instantiate a race.
+
+Run lake exe cache get, then lake build Challenge Solution. Challenge contains
+only statements, placeholders and definitions. Solution contains the proofs.
+The full mechanical preflight covers the comparator targets in the index.
+It is separate from editorial review or permanent registration.
+
+OpenAI Codex contributed to the research, writing and formalization.
+The proof sources are under MIT.

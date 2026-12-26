@@ -1,0 +1,30 @@
+project:
+  name: "First-hit counts and comparison lemmas for permutation Penney games"
+  description: >-
+    Formalizes first-window enumeration, the signed one-step identity,
+    necessary conditions for strict fixed-time superiority, several finite
+    exclusions, propagation, survival and conditional comparison lemmas.
+    This is a partial formalization of the cited article.
+  authors: ["Jin Xu"]
+  responsible_maintainers: ["Jin Xu"]
+  license: MIT
+classification:
+  arxiv: [math.CO, math.PR]
+  msc2020: ["05A05", "60C05"]
+sources:
+  - title: "Unique Optimal Responses in Penney's Game for Permutations"
+    type: paper
+    authors: ["Jin Xu"]
+    id: "https://doi.org/10.5281/zenodo.25657894"
+    relationship: formalizes
+    notes: "Selected parts of preprint 1.0. See README.md for the scope and gaps."
+automation:
+  methods:
+    - method: agent
+      tool_setup: "OpenAI Codex, Lean 4.37.1 and Mathlib"
+  notes: >-
+    OpenAI Codex participated in the mathematical work, computation, writing,
+    development of the Lean proofs, and verification.
+review:
+  status: agent-reviewed
+  notes: "Local compilation and axiom checks. No human peer review claimed."
