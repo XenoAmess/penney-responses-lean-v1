@@ -542,6 +542,63 @@ end Penney.LargeTime
 end
 
 section
+namespace Penney.Step
+open Penney.Finite Penney.FirstHit Penney.Shift Penney.Complement
+def rise (k : Nat) (a b : Word) : Prop :=
+  ∀ i, i+1 < k → b[i+1]! = a[i]! + 1
+theorem len {k : Nat} {a : Word} (ha : a ∈ orders k) : a.length = k := by sorry
+theorem rank {k i : Nat} {a : Word} (ha : a ∈ orders k) (hi : i < k) : 1 ≤ a[i]! ∧ a[i]! ≤ k := by sorry
+theorem apart {k i j : Nat} {a : Word} (ha : a ∈ orders k) (h : i < j) (hj : j < k) : a[i]! ≠ a[j]! := by sorry
+theorem at_flip {k i : Nat} {a : Word} (ha : a ∈ orders k) (hi : i < k) : (flip k a)[i]! = k+1-a[i]! := by sorry
+theorem down {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) : rise k (flip k a) (flip k b) ↔ ∀ i, i+1 < k → a[i]! = b[i+1]! + 1 := by sorry
+theorem rot_at {k : Nat} {a : Word} (ha : a ∈ orders k) (hk : 1 ≤ k) : (rotate a)[0]! = a[k-1]! ∧ ∀ i, i+1 < k → (rotate a)[i+1]! = a[i]! := by sorry
+theorem shift_up (t : Word) : st (t.map Nat.succ) = st t := by sorry
+theorem overlap_of_st {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hk : 1 ≤ k) (he : st b.tail = st a.dropLast) : 0 < overlap k b a := by sorry
+theorem fixed_free {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hk : 1 ≤ k) (h : ∀ i, i+1 < k → b[i+1]! ≠ a[i]!) : 0 < overlap k b a ↔ rise k a b ∨ rise k (flip k a) (flip k b) := by sorry
+end Penney.Step
+end
+
+section
+namespace Penney.Families
+open Penney.Finite Penney.FirstHit Penney.Shift Penney.Complement Penney.Step
+def M (k : Nat) : Word := (List.range k).map fun i => if i+1 = k then 1 else i+2
+def eRank (k i : Nat) := if i%2 = 0 then i/2+1 else k/2+2+i/2
+def E (k : Nat) : Word := (List.range k).map (eRank k)
+theorem e_three : E 3 = [1,3,2] := by sorry
+theorem form {k : Nat} {a : Word} (ha : a ∈ orders k) (f : Nat → Nat) : a = (List.range k).map f ↔ ∀ i, i < k → a[i]! = f i := by sorry
+theorem occurs {k x : Nat} {a : Word} (ha : a ∈ orders k) (hx : 1 ≤ x) (hb : x ≤ k) : ∃ i, i < k ∧ a[i]! = x := by sorry
+theorem extremes {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hk : 1 ≤ k) (h : rise k a b) : b[0]! = 1 ∧ a[k-1]! = k := by sorry
+theorem mono {k : Nat} {a : Word} (ha : a ∈ orders k) (hk : 3 ≤ k) : rise k (rotate a) (rotate a) ↔ a = M k := by sorry
+theorem alt_positions {k : Nat} {a : Word} (h : ∀ i, i+2 < k → a[i+2]! = a[i]! + 1) (hz : a[0]! = 1) (i : Nat) (hi : i < k) : a[i]! = if i%2 = 0 then i/2+1 else a[1]! + i/2 := by sorry
+theorem alternate {k : Nat} {a : Word} (ha : a ∈ orders k) (hk : 3 ≤ k) : rise k (rotate a) a ↔ k%2 = 1 ∧ a = E k := by sorry
+theorem rot_flip {k : Nat} {a : Word} (ha : a ∈ orders k) (hk : 1 ≤ k) : flip k (rotate a) = rotate (flip k a) := by sorry
+theorem flip_form {k : Nat} {a c : Word} (ha : a ∈ orders k) : flip k a = c ↔ a = flip k c := by sorry
+theorem self {k : Nat} {a : Word} (ha : a ∈ orders k) (hk : 3 ≤ k) : 0 < overlap k (rotate a) (rotate a) ↔ a = M k ∨ a = flip k (M k) := by sorry
+theorem cross {k : Nat} {a : Word} (ha : a ∈ orders k) (hk : 3 ≤ k) : 0 < overlap k a (rotate a) ↔ k%2 = 1 ∧ (a = E k ∨ a = flip k (E k)) := by sorry
+def special (k : Nat) (a : Word) : Prop :=
+  a = M k ∨ a = flip k (M k) ∨ k%2 = 1 ∧ (a = E k ∨ a = flip k (E k))
+theorem lemma_four {k : Nat} {a : Word} (ha : a ∈ orders k) (hk : 3 ≤ k) : (overlap k a (rotate a) + overlap k (rotate a) (rotate a) = 1 ↔ special k a) ∧ (overlap k a (rotate a) + overlap k (rotate a) (rotate a) = 0 ↔ ¬ special k a) ∧ load k (rotate a) a < load k a (rotate a) := by sorry
+end Penney.Families
+end
+
+section
+namespace Penney.Seven
+open Penney.Finite Penney.Overlap Penney.Loss Penney.Point Penney.TimeLaw
+theorem two_shifts {k d e : ℕ} {a : Word} (ha : a ∈ orders k) (b : Word) (hde : d < e) (hek : e < k) : 2 * N k d a b ≤ (2*d).choose d ∨ 2 * N k e a b ≤ (2*e).choose e := by sorry
+theorem one_short {k d : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) (hd : 1 ≤ d) (hk : 2*d+1 ≤ k) (hl : load k b a < load k a b) (h : 2 * N k d a b ≤ (2*d).choose d) : 2 * q k d a b ≤ (2*d).choose d := by sorry
+theorem two_short {k d e : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) (hd : 1 ≤ d) (hde : d < e) (hk : 2*e+1 ≤ k) (hl : load k b a < load k a b) : 2 * q k d a b ≤ (2*d).choose d ∨ 2 * q k e a b ≤ (2*e).choose e := by sorry
+theorem seven {a b : Word} (ha : a ∈ orders 7) (hb : b ∈ orders 7) (hne : a ≠ b) (hl : load 7 b a < load 7 a b) : penalty 7 a b < 1 := by sorry
+theorem all_offsets {k : ℕ} {a b : Word} (hk : 7 ≤ k) (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) (hl : load k b a < load k a b) (d : ℕ) (hd : 0 < d) : wins k d b a < wins k d a b := by sorry
+open MeasureTheory Penney.Finite Penney.Race Penney.Totals Penney.Shift
+variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} {μ : Measure ℝ}
+  [IsProbabilityMeasure μ] {X : Ω → ℕ → ℝ}
+theorem criterion (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : 7 ≤ k) {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) : (∀ d, 0 < d → 0 < advantage P X k a b d) ↔ load k b a < load k a b := by sorry
+theorem rotation (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : 7 ≤ k) {a : Word} (ha : a ∈ orders k) : ∀ d, 0 < d → 0 < advantage P X k a (rotate a) d := by sorry
+theorem total_sign [IsProbabilityMeasure P] (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : 7 ≤ k) {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) : (load k b a < load k a b → 1/2 < p P X k a b) ∧ (load k a b < load k b a → p P X k a b < 1/2) := by sorry
+end Penney.Seven
+end
+
+section
 namespace Penney
 theorem firstDifference (n a b : ℤ) : (n - b) - (n - a) = a - b := by sorry
 end Penney

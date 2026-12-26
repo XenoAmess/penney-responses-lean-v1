@@ -8,9 +8,9 @@ project:
     survival, the tail-sum identity, exhaustion of winning masses
     and normalized comparisons. Connects the count law to iid atomless
     samples and proves almost sure termination on the observation process.
-    Proves Lemma 5 and the general central and half bounds on overlaps.
+    Proves the full classification of rotation in Lemma 4, Lemma 5 and the general central and half bounds on overlaps.
     Establishes the pointwise inequality and Theorem 3 for all lengths
-    at least eight. The finite part of Theorem 3 is incomplete.
+    at least seven. The finite part of Theorem 3 is incomplete.
     This is a partial formalization of the cited article.
   authors: ["Jin Xu"]
   responsible_maintainers: ["Jin Xu"]

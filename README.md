@@ -31,6 +31,10 @@ main theorems end to end. Some results postdate the initial Lean archive.
   and a union bound. Tail sums the uniform geometric error. LargeTime
   proves the fixed-time criterion, strict rotation advantage and overall
   sign assertion of Theorem 3 for every k at least eight on the iid process.
+* Seven proves that two distinct shifts cannot both have counts above half
+  the central binomial bound for the same ordered pair of patterns. This
+  gives all three conclusions of Theorem 3 down to length seven, including
+  all offsets, without enumerating the pairs at length seven.
 * Blocks and TimeLaw prove independence for two standardized blocks of
   uniform finite orders, the first-hit decomposition, and both survival
   estimates, using Survival for the prefix ratio.
@@ -44,7 +48,13 @@ main theorems end to end. Some results postdate the initial Lean archive.
   Comparison and Opening prove inequalities on normalized weights and
   extremum selection under explicit hypotheses.
 
-Still missing are the exact gap product, the classification in Lemma 4,
+* Step and Families establish Lemma 4, including length three and both
+  value complements. A one-step overlap with no coinciding ranks forces
+  unit increments in one of the two directions. For a rotation, matching
+  successive positions gives M and matching alternate positions gives E
+  at odd lengths only.
+
+Still missing are the exact gap product,
 the truncation error estimates, the small-length certificates as a whole and
 their integration into the main theorems. In particular the statements about
 an abstract ordered field do not by themselves instantiate a race.

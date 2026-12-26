@@ -3428,6 +3428,440 @@ end
 
 section
 
+/-! A one-step overlap without a fixed rank is a unit shift in one direction. -/
+namespace Penney.Step
+open Penney.Finite Penney.FirstHit Penney.Shift Penney.Complement
+
+def rise (k : Nat) (a b : Word) : Prop :=
+  ∀ i, i+1 < k → b[i+1]! = a[i]! + 1
+
+theorem len {k : Nat} {a : Word} (ha : a ∈ orders k) : a.length = k := by
+  simpa using (mem_orders.mp ha).length_eq
+
+theorem rank {k i : Nat} {a : Word} (ha : a ∈ orders k) (hi : i < k) :
+    1 ≤ a[i]! ∧ a[i]! ≤ k := by
+  have := len ha
+  rw [val_at (by omega)]
+  exact range_iff.mp ((mem_orders.mp ha).mem_iff.mp (List.getElem_mem _))
+
+theorem apart {k i j : Nat} {a : Word} (ha : a ∈ orders k) (h : i < j) (hj : j < k) :
+    a[i]! ≠ a[j]! := by
+  have := len ha
+  rw [val_at (by omega),val_at (by omega)]
+  have hn := (mem_orders.mp ha).symm.nodup (List.nodup_range' 1)
+  exact List.pairwise_iff_getElem.mp hn _ _ _ _ h
+
+theorem at_flip {k i : Nat} {a : Word} (ha : a ∈ orders k) (hi : i < k) :
+    (flip k a)[i]! = k+1-a[i]! := by
+  have := len ha
+  rw [Complement.flip,val_at (by simp; omega),List.getElem_map,val_at (by omega)]
+
+theorem down {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) :
+    rise k (flip k a) (flip k b) ↔ ∀ i, i+1 < k → a[i]! = b[i+1]! + 1 := by
+  unfold rise
+  apply forall_congr'
+  intro i
+  apply forall_congr'
+  intro hi
+  rw [at_flip hb hi,at_flip ha (by omega)]
+  have := rank ha (by omega : i < k)
+  have := rank hb hi
+  omega
+
+theorem rot_at {k : Nat} {a : Word} (ha : a ∈ orders k) (hk : 1 ≤ k) :
+    (rotate a)[0]! = a[k-1]! ∧ ∀ i, i+1 < k → (rotate a)[i+1]! = a[i]! := by
+  obtain ⟨t,l,rfl⟩ := decompose ha hk
+  have ht : t.length+1 = k := by simpa using len ha
+  rw [rotate_eq,List.getElem!_cons_zero]
+  constructor
+  · rw [val_at (by simp; omega),List.getElem_append_right (by omega)]
+    simp [show k-1-t.length = 0 by omega]
+  · intro i hi
+    rw [List.getElem!_cons_succ,val_at (by omega),val_at (by simp; omega),
+        List.getElem_append_left (by omega)]
+
+theorem shift_up (t : Word) : st (t.map Nat.succ) = st t := by
+  simp [st,List.map_map,List.countP_map,Function.comp_def]
+
+theorem overlap_of_st {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hk : 1 ≤ k) (he : st b.tail = st a.dropLast) : 0 < overlap k b a := by
+  rw [positive_iff ha hk]
+  cases k with
+  | zero => omega
+  | succ k =>
+    cases b with
+    | nil => have := len hb; simp at this
+    | cons r t =>
+      exact ⟨r,(mem_orders.mp hb).mem_iff.mp (by simp),by
+        rw [reply,← he,List.tail_cons,reconstruct (mem_orders.mp hb)]⟩
+
+theorem fixed_free {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hk : 1 ≤ k) (h : ∀ i, i+1 < k → b[i+1]! ≠ a[i]!) :
+    0 < overlap k b a ↔ rise k a b ∨ rise k (flip k a) (flip k b) := by
+  rw [down ha hb]
+  have la := len ha
+  have lb := len hb
+  constructor
+  · intro hp
+    obtain ⟨r,_,hr⟩ := (positive_iff ha hk b).mp hp
+    obtain ⟨l,_,_,hl⟩ := (rotation_reply ha hk).2
+    have common : ∀ i, i+1 < k → ∃ z, b[i+1]! = liftRank r z ∧ a[i]! = liftRank l z := by
+      intro i hi
+      refine ⟨(st a.dropLast)[i]!, ?_⟩
+      rw [← hr,← (rot_at ha hk).2 i hi,← hl,reply,reply,prepend,prepend,
+          List.getElem!_cons_succ,List.getElem!_cons_succ]
+      have ht : i < (st a.dropLast).length := by simp [st]; omega
+      rw [val_at (by simpa using ht),List.getElem_map,val_at ht,
+          val_at (by simpa using ht),List.getElem_map]
+      exact ⟨rfl,rfl⟩
+    by_cases hrl : r ≤ l
+    · left
+      intro i hi
+      obtain ⟨z,hz,hz'⟩ := common i hi
+      have := h i hi
+      unfold liftRank at hz hz'
+      split at hz <;> split at hz' <;> omega
+    · right
+      intro i hi
+      obtain ⟨z,hz,hz'⟩ := common i hi
+      have := h i hi
+      unfold liftRank at hz hz'
+      split at hz <;> split at hz' <;> omega
+  · intro hd
+    apply overlap_of_st ha hb hk
+    rcases hd with hu | hd
+    · have he : b.tail = a.dropLast.map Nat.succ := by
+        apply List.ext_getElem (by simp [la,lb])
+        intro i hi hj
+        have h₁ : i+1 < k := by simp at hi; omega
+        have eq := hu i h₁
+        rw [val_at (by omega),val_at (by omega)] at eq
+        rw [List.getElem_tail,List.getElem_map,List.getElem_dropLast]
+        exact eq
+      rw [he,shift_up]
+    · have he : a.dropLast = b.tail.map Nat.succ := by
+        apply List.ext_getElem (by simp [la,lb])
+        intro i hi hj
+        have h₁ : i+1 < k := by simp at hi; omega
+        have eq := hd i h₁
+        rw [val_at (by omega),val_at (by omega)] at eq
+        rw [List.getElem_dropLast,List.getElem_map,List.getElem_tail]
+        exact eq
+      rw [he,shift_up]
+
+end Penney.Step
+end
+
+section
+
+/-! The two exceptional families. Positions use zero-based indices, values start at one. -/
+namespace Penney.Families
+open Penney.Finite Penney.FirstHit Penney.Shift Penney.Complement Penney.Step
+
+def M (k : Nat) : Word := (List.range k).map fun i => if i+1 = k then 1 else i+2
+
+def eRank (k i : Nat) := if i%2 = 0 then i/2+1 else k/2+2+i/2
+
+def E (k : Nat) : Word := (List.range k).map (eRank k)
+
+theorem e_three : E 3 = [1,3,2] := by decide
+
+theorem form {k : Nat} {a : Word} (ha : a ∈ orders k) (f : Nat → Nat) :
+    a = (List.range k).map f ↔ ∀ i, i < k → a[i]! = f i := by
+  have la := len ha
+  constructor
+  · intro he i hi
+    rw [he,val_at (by simp; omega),List.getElem_map,List.getElem_range]
+  · intro he
+    apply List.ext_getElem (by simp [la])
+    intro i hi _
+    rw [List.getElem_map,List.getElem_range,← val_at,he i (by omega)]
+
+theorem occurs {k x : Nat} {a : Word} (ha : a ∈ orders k) (hx : 1 ≤ x) (hb : x ≤ k) :
+    ∃ i, i < k ∧ a[i]! = x := by
+  obtain ⟨i,hi,he⟩ := List.mem_iff_getElem.mp ((mem_orders.mp ha).mem_iff.mpr
+    (range_iff.mpr ⟨hx,hb⟩))
+  exact ⟨i,by rwa [← len ha],(val_at hi).trans he⟩
+
+theorem extremes {k : Nat} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hk : 1 ≤ k) (h : rise k a b) : b[0]! = 1 ∧ a[k-1]! = k := by
+  constructor
+  · obtain ⟨i,hi,he⟩ := occurs hb (by decide : 1 ≤ 1) hk
+    cases i with
+    | zero => exact he
+    | succ i =>
+      have := rank ha (by omega : i < k)
+      have := h i hi
+      omega
+  · obtain ⟨i,hi,he⟩ := occurs ha hk (Nat.le_refl _)
+    by_cases hz : i+1 < k
+    · have := rank hb hz
+      have := h i hz
+      omega
+    · rwa [show k-1 = i by omega]
+
+theorem mono {k : Nat} {a : Word} (ha : a ∈ orders k) (hk : 3 ≤ k) :
+    rise k (rotate a) (rotate a) ↔ a = M k := by
+  have hr := (rotation_reply ha (by omega)).1
+  obtain ⟨hz,hs⟩ := rot_at ha (by omega)
+  rw [M,form ha]
+  constructor
+  · intro h
+    have head := (extremes hr hr (by omega) h).1
+    have e : ∀ i, i < k → (rotate a)[i]! = i+1 := by
+      intro i hi
+      induction i with
+      | zero => exact head
+      | succ i ih => rw [h i hi,ih (by omega)]
+    intro i hi
+    split
+    · next he => rw [show i = k-1 by omega,← hz,head]
+    · rw [← hs i (by omega),e _ (by omega)]
+  · intro he
+    have e : ∀ i, i < k → (rotate a)[i]! = i+1 := by
+      intro i hi
+      cases i with
+      | zero => rw [hz,he _ (by omega),ite_eq_left (by omega)]
+      | succ i => rw [hs _ hi,he _ (by omega),ite_eq_right (by omega)]
+    intro i hi
+    rw [e _ hi,e _ (by omega)]
+
+theorem alt_positions {k : Nat} {a : Word} (h : ∀ i, i+2 < k → a[i+2]! = a[i]! + 1)
+    (hz : a[0]! = 1) (i : Nat) (hi : i < k) :
+    a[i]! = if i%2 = 0 then i/2+1 else a[1]! + i/2 := by
+  induction i using Nat.strongRecOn with
+  | ind i ih =>
+    match i with
+    | 0 => exact hz
+    | 1 => simp
+    | j+2 =>
+      rw [h j hi,ih j (by omega) (by omega)]
+      split <;> split <;> omega
+
+theorem alternate {k : Nat} {a : Word} (ha : a ∈ orders k) (hk : 3 ≤ k) :
+    rise k (rotate a) a ↔ k%2 = 1 ∧ a = E k := by
+  have hr := (rotation_reply ha (by omega)).1
+  obtain ⟨hz,hs⟩ := rot_at ha (by omega)
+  rw [E,form ha]
+  constructor
+  · intro h
+    obtain ⟨h0,ht⟩ := extremes hr ha (by omega) h
+    rw [show k-1 = k-2+1 by omega,hs _ (by omega)] at ht
+    have hp : ∀ i, i+2 < k → a[i+2]! = a[i]! + 1 := by
+      intro i hi
+      rw [h (i+1) hi,hs i (by omega)]
+    have he := alt_positions hp h0
+    have hk2 := he (k-2) (by omega)
+    have ho : k%2 = 1 := by split at hk2 <;> omega
+    have hone : a[1]! = k/2+2 := by split at hk2 <;> omega
+    refine ⟨ho,fun i hi => ?_⟩
+    rw [he i hi,hone,eRank]
+  · rintro ⟨ho,he⟩ i hi
+    cases i with
+    | zero =>
+      rw [hz,he _ (by omega),he _ (by omega)]
+      unfold eRank
+      split <;> split <;> omega
+    | succ i =>
+      rw [hs i (by omega),he _ (by omega),he _ (by omega)]
+      unfold eRank
+      split <;> split <;> omega
+
+theorem rot_flip {k : Nat} {a : Word} (ha : a ∈ orders k) (hk : 1 ≤ k) :
+    flip k (rotate a) = rotate (flip k a) := by
+  obtain ⟨t,l,rfl⟩ := decompose ha hk
+  rw [rotate_eq,Complement.flip,Complement.flip,List.map_cons,List.map_append,
+      List.map_singleton,rotate_eq]
+
+theorem flip_form {k : Nat} {a c : Word} (ha : a ∈ orders k) :
+    flip k a = c ↔ a = flip k c := by
+  constructor
+  · intro h
+    rw [← h,involution ha]
+  · intro h
+    have hc : c ∈ orders k := by
+      have lc := len ha
+      rw [h,Complement.flip,List.length_map] at lc
+      have inv : flip k (flip k c) = c := by
+        have all : ∀ x ∈ c, x ≤ k := by
+          intro x hx
+          have hm : k+1-x ∈ a := by rw [h]; exact List.mem_map.mpr ⟨x,hx,rfl⟩
+          have := range_iff.mp ((mem_orders.mp ha).mem_iff.mp hm)
+          omega
+        rw [Complement.flip,Complement.flip,List.map_map]
+        exact List.map_congr_left (fun x hx => by simp; have := all x hx; omega) |>.trans
+          (List.map_id c)
+      rw [← inv,← h]
+      exact valid ha
+    rw [h,involution hc]
+
+theorem self {k : Nat} {a : Word} (ha : a ∈ orders k) (hk : 3 ≤ k) :
+    0 < overlap k (rotate a) (rotate a) ↔ a = M k ∨ a = flip k (M k) := by
+  have hr := (rotation_reply ha (by omega)).1
+  have hh : ∀ i, i+1 < k → (rotate a)[i+1]! ≠ (rotate a)[i]! :=
+    fun i hi => Ne.symm (apart hr (by omega) hi)
+  rw [fixed_free hr hr (by omega) hh,rot_flip ha (by omega),mono ha hk,
+      mono (valid ha) hk,flip_form ha]
+
+theorem cross {k : Nat} {a : Word} (ha : a ∈ orders k) (hk : 3 ≤ k) :
+    0 < overlap k a (rotate a) ↔ k%2 = 1 ∧ (a = E k ∨ a = flip k (E k)) := by
+  have hr := (rotation_reply ha (by omega)).1
+  obtain ⟨hz,hs⟩ := rot_at ha (by omega)
+  have hh : ∀ i, i+1 < k → a[i+1]! ≠ (rotate a)[i]! := by
+    intro i hi
+    cases i with
+    | zero =>
+      rw [hz]
+      exact apart ha (by omega) (by omega)
+    | succ i =>
+      rw [hs i (by omega)]
+      exact Ne.symm (apart ha (by omega) hi)
+  rw [fixed_free hr ha (by omega) hh,rot_flip ha (by omega),alternate ha hk,
+      alternate (valid ha) hk,flip_form ha,and_or_left]
+
+def special (k : Nat) (a : Word) : Prop :=
+  a = M k ∨ a = flip k (M k) ∨ k%2 = 1 ∧ (a = E k ∨ a = flip k (E k))
+
+theorem lemma_four {k : Nat} {a : Word} (ha : a ∈ orders k) (hk : 3 ≤ k) :
+    (overlap k a (rotate a) + overlap k (rotate a) (rotate a) = 1 ↔ special k a) ∧
+    (overlap k a (rotate a) + overlap k (rotate a) (rotate a) = 0 ↔ ¬ special k a) ∧
+    load k (rotate a) a < load k a (rotate a) := by
+  have hr := (rotation_reply ha (by omega)).1
+  have hm := single_bound hr (by omega) (not_rotation hr (by omega))
+  have hc := single_bound hr (by omega) (double_rotation ha hk)
+  have hs : special k a ↔ 0 < overlap k (rotate a) (rotate a) ∨ 0 < overlap k a (rotate a) := by
+    rw [self ha hk,cross ha hk,special,or_assoc]
+  have hx := exclusive ha hk
+  refine ⟨?_,?_,rotation_advantage ha hk⟩
+  · rw [hs]
+    by_cases h : 0 < overlap k (rotate a) (rotate a)
+    · have := hx h
+      omega
+    · omega
+  · rw [hs]
+    omega
+
+end Penney.Families
+end
+
+section
+
+/-! Two different shifts cannot both exceed the half bound. -/
+namespace Penney.Seven
+open Penney.Finite Penney.Overlap Penney.Loss Penney.Point Penney.TimeLaw
+
+theorem two_shifts {k d e : ℕ} {a : Word} (ha : a ∈ orders k) (b : Word)
+    (hde : d < e) (hek : e < k) :
+    2 * N k d a b ≤ (2*d).choose d ∨ 2 * N k e a b ≤ (2*e).choose e := by
+  by_cases he : a[d]! = b[0]!
+  · right
+    apply half hek.le
+    exact ⟨0,by omega,by simpa [← he] using (Step.apart ha hde hek).symm⟩
+  · left
+    exact half (by omega) ⟨0,by omega,by simpa using he⟩
+
+theorem one_short {k d : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hne : a ≠ b) (hd : 1 ≤ d) (hk : 2*d+1 ≤ k) (hl : load k b a < load k a b)
+    (h : 2 * N k d a b ≤ (2*d).choose d) :
+    2 * q k d a b ≤ (2*d).choose d := by
+  have ht := Short.exclude ha hb hne hd hk hl
+  have hs := self_half hb hd (by omega)
+  unfold q
+  omega
+
+theorem two_short {k d e : ℕ} {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hne : a ≠ b) (hd : 1 ≤ d) (hde : d < e) (hk : 2*e+1 ≤ k)
+    (hl : load k b a < load k a b) :
+    2 * q k d a b ≤ (2*d).choose d ∨ 2 * q k e a b ≤ (2*e).choose e :=
+  (two_shifts ha b hde (by omega)).imp
+    (one_short ha hb hne hd (by omega) hl) (one_short ha hb hne (by omega) hk hl)
+
+theorem seven {a b : Word} (ha : a ∈ orders 7) (hb : b ∈ orders 7) (hne : a ≠ b)
+    (hl : load 7 b a < load 7 a b) : penalty 7 a b < 1 := by
+  have h₂ : q 7 2 a b ≤ 6 := Short.short_load ha hb hne (by decide) (by decide) hl
+  have h₃ : q 7 3 a b ≤ 20 := Short.short_load ha hb hne (by decide) (by decide) hl
+  have hor : 2 * q 7 2 a b ≤ 6 ∨ 2 * q 7 3 a b ≤ 20 :=
+    two_short ha hb hne (by decide) (by decide) (by decide) hl
+  have hp : ∀ s, 1 ≤ s → s < 7 → 2 * q 7 s a b ≤ 3 * (2*s).choose s := by
+    intro s hs ht
+    rw [q,Nat.add_comm (N 7 s a b)]
+    exact load_bound hb a hs ht
+  have h₄ : 2 * q 7 4 a b ≤ 210 := hp 4 (by decide) (by decide)
+  have h₅ : 2 * q 7 5 a b ≤ 756 := hp 5 (by decide) (by decide)
+  have h₆ : 2 * q 7 6 a b ≤ 2772 := hp 6 (by decide) (by decide)
+  have e₂ : (q 7 2 a b : ℝ) ≤ 6 := by exact_mod_cast h₂
+  have e₃ : (q 7 3 a b : ℝ) ≤ 20 := by exact_mod_cast h₃
+  have e₄ : 2 * (q 7 4 a b : ℝ) ≤ 210 := by exact_mod_cast h₄
+  have e₅ : 2 * (q 7 5 a b : ℝ) ≤ 756 := by exact_mod_cast h₅
+  have e₆ : 2 * (q 7 6 a b : ℝ) ≤ 2772 := by exact_mod_cast h₆
+  have either : 2 * (q 7 2 a b : ℝ) ≤ 6 ∨ 2 * (q 7 3 a b : ℝ) ≤ 20 := by
+    exact_mod_cast hor
+  unfold penalty
+  rw [first_sum _ (by decide : 2 < 7),first_sum _ (by decide : 2+1 < 7),
+      first_sum _ (by decide : 2+1+1 < 7),first_sum _ (by decide : 2+1+1+1 < 7),
+      first_sum _ (by decide : 2+1+1+1+1 < 7)]
+  norm_num only [charge,ratio,Finset.Ico_self,Finset.sum_empty,add_zero,Nat.reduceAdd,Nat.reduceSub,
+    show Nat.factorial 7 = 5040 by decide,show Nat.factorial 8 = 40320 by decide,
+    show Nat.factorial 9 = 362880 by decide,show Nat.factorial 10 = 3628800 by decide,
+    show Nat.factorial 11 = 39916800 by decide,show Nat.factorial 12 = 479001600 by decide,
+    show Nat.factorial 13 = 6227020800 by decide]
+  rcases either with h|h <;> linarith only [h,e₂,e₃,e₄,e₅,e₆]
+
+theorem all_offsets {k : ℕ} {a b : Word} (hk : 7 ≤ k) (ha : a ∈ orders k)
+    (hb : b ∈ orders k) (hne : a ≠ b) (hl : load k b a < load k a b)
+    (d : ℕ) (hd : 0 < d) : wins k d b a < wins k d a b := by
+  cases d with
+  | zero => omega
+  | succ j =>
+    have he : (load k b a : ℝ) + 1 ≤ load k a b := by exact_mod_cast hl
+    have ht : penalty k a b < 1 := by
+      by_cases he : k = 7
+      · subst k
+        exact seven ha hb hne hl
+      · exact Tail.penalty_lt (by omega) ha hb hne hl
+    have hp := point (by omega : 5 ≤ k) ha hb hne j
+    have h₀ := lt_of_lt_of_le (by linarith : 0 < (load k a b : ℝ) - load k b a - penalty k a b) hp
+    have hf := (survival (K := ℝ) k a b (by omega) j).1
+    rw [lt_div_iff₀ hf,zero_mul,mul_pos_iff_of_pos_left (fac _),sub_pos,
+      mass,mass,div_lt_div_iff_of_pos_right (fac _),Nat.cast_lt] at h₀
+    exact h₀
+
+open MeasureTheory Penney.Finite Penney.Race Penney.Totals Penney.Shift
+variable {Ω : Type*} [MeasurableSpace Ω] {P : Measure Ω} {μ : Measure ℝ}
+  [IsProbabilityMeasure μ] {X : Ω → ℕ → ℝ}
+
+theorem criterion (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : 7 ≤ k)
+    {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k) (hne : a ≠ b) :
+    (∀ d, 0 < d → 0 < advantage P X k a b d) ↔ load k b a < load k a b := by
+  constructor
+  · exact fun h => (Race.necessary hn hi ha hb hne h).1
+  · exact fun hl d hd => (strict_iff hn hi _ _ _ _).mpr (all_offsets hk ha hb hne hl d hd)
+
+theorem rotation (hn : ∀ x, μ {x} = 0) (hi : iid P μ X) {k : ℕ} (hk : 7 ≤ k)
+    {a : Word} (ha : a ∈ orders k) :
+    ∀ d, 0 < d → 0 < advantage P X k a (rotate a) d :=
+  (criterion hn hi hk ha (rotation_reply ha (by omega)).1 (not_rotation ha (by omega))).mpr
+    (rotation_advantage ha (by omega))
+
+theorem total_sign [IsProbabilityMeasure P] (hn : ∀ x, μ {x} = 0) (hi : iid P μ X)
+    {k : ℕ} (hk : 7 ≤ k) {a b : Word} (ha : a ∈ orders k) (hb : b ∈ orders k)
+    (hne : a ≠ b) :
+    (load k b a < load k a b → 1/2 < p P X k a b) ∧
+    (load k a b < load k b a → p P X k a b < 1/2) := by
+  rw [p,win_probability hn hi]
+  constructor
+  · exact fun hl => load_to_total (by omega) ha hb hne hl
+      (fun d hd => (all_offsets hk ha hb hne hl d (by omega)).le)
+  · intro hl
+    have h := load_to_total (by omega) hb ha hne.symm hl
+      (fun d hd => (all_offsets hk hb ha hne.symm hl d (by omega)).le)
+    linarith [exhaustive (by omega) ha hb hne]
+
+end Penney.Seven
+end
+
+section
+
 namespace Penney
 
 theorem firstDifference (n a b : ℤ) : (n - b) - (n - a) = a - b := by omega
